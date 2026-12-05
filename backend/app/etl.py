@@ -2,6 +2,8 @@ from datetime import date
 from decimal import Decimal, InvalidOperation
 from io import BytesIO
 from zipfile import ZipFile, BadZipFile
+from xml.etree.ElementTree import ParseError
+from defusedxml.common import DefusedXmlException
 import pandas as pd
 from fastapi import HTTPException
 from sqlalchemy import select
@@ -27,7 +29,15 @@ def parse_file(data, filename):
             raise HTTPException(422, "Utiliza CSV UTF-8 o Excel XLSX.")
     except HTTPException:
         raise
-    except (ValueError, UnicodeError, BadZipFile, KeyError, OSError) as exc:
+    except (
+        ValueError,
+        UnicodeError,
+        BadZipFile,
+        KeyError,
+        OSError,
+        ParseError,
+        DefusedXmlException,
+    ) as exc:
         raise HTTPException(422, "No se puede leer el archivo. Comprueba su formato.") from exc
     if len(frame) > 10000:
         raise HTTPException(413, "Máximo 10.000 filas por importación.")

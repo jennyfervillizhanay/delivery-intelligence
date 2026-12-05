@@ -161,3 +161,29 @@ def test_threshold_alert_acknowledgement(client):
         ]
         is True
     )
+
+
+def test_untrusted_xlsx_xml_is_rejected(client):
+    from zipfile import ZipFile, ZIP_DEFLATED
+
+    headers = authenticate(client)
+    book = Workbook()
+    book.active.append(["project_id", "date", "bac", "pv", "ev", "ac", "currency"])
+    source = BytesIO()
+    book.save(source)
+    target = BytesIO()
+    with (
+        ZipFile(BytesIO(source.getvalue())) as original,
+        ZipFile(target, "w", ZIP_DEFLATED) as changed,
+    ):
+        for entry in original.infolist():
+            value = original.read(entry.filename)
+            if entry.filename == "xl/worksheets/sheet1.xml":
+                value = b'<?xml version="1.0"?><!DOCTYPE worksheet [<!ENTITY attack "expanded">]><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>&attack;</sheetData></worksheet>'
+            changed.writestr(entry.filename, value)
+    response = client.post(
+        "/api/imports/inspect",
+        headers=headers,
+        files={"file": ("unsafe.xlsx", target.getvalue(), "application/octet-stream")},
+    )
+    assert response.status_code == 422
