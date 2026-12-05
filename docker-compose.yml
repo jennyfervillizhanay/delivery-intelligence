@@ -1,0 +1,45 @@
+name: delivery-intelligence
+services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: delivery
+      POSTGRES_USER: delivery
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?Run scripts/setup.py first}
+    volumes:
+      - delivery-data:/var/lib/postgresql/data
+    healthcheck:
+      test: [CMD-SHELL, pg_isready -U delivery -d delivery]
+      interval: 5s
+      retries: 12
+    restart: unless-stopped
+  api:
+    build: ./backend
+    environment:
+      DATABASE_URL: postgresql+psycopg://delivery:${DB_PASSWORD}@db:5432/delivery
+      BOOTSTRAP_PASSWORD: ${BOOTSTRAP_PASSWORD}
+      GITHUB_TOKEN: ${GITHUB_TOKEN:-}
+      GITHUB_REPOSITORY: ${GITHUB_REPOSITORY:-}
+      COOKIE_SECURE: ${COOKIE_SECURE:-false}
+      ALLOWED_ORIGINS: http://localhost:5192,http://127.0.0.1:5192
+    ports: ['127.0.0.1:8092:8092']
+    depends_on:
+      db: {condition: service_healthy}
+    healthcheck:
+      test: [CMD, python, -c, "import urllib.request; urllib.request.urlopen('http://localhost:8092/api/health')"]
+      interval: 10s
+      retries: 12
+    restart: unless-stopped
+  web:
+    build:
+      context: ./frontend
+    ports: ['127.0.0.1:5192:8080']
+    depends_on:
+      api: {condition: service_healthy}
+    healthcheck:
+      test: [CMD, wget, -q, --spider, http://127.0.0.1:8080/]
+      interval: 10s
+      retries: 6
+    restart: unless-stopped
+volumes:
+  delivery-data:
