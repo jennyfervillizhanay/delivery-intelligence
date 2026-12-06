@@ -140,12 +140,18 @@ def main():
             db.add(
                 User(
                     email="admin@delivery.local",
-                    name="Administración",
+                    name="Alex Rivera",
+                    first_name="Alex",
+                    last_name="Rivera",
                     password_hash=PasswordHasher().hash(password),
                 )
             )
             db.commit()
         seed(db)
+        from .sources import ensure_sources
+
+        ensure_sources(db)
+        db.commit()
 
 
 if __name__ == "__main__":

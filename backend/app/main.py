@@ -29,15 +29,19 @@ from .models import (
     Acknowledgement,
     ExternalIssue,
     now,
+    SourceConfig,
+    ReportRun,
 )
 from .security import require, public_user, hasher, digest, COOKIE, attempts, PERMISSIONS
 from .analytics import dashboard
 from .etl import parse_file, validate_rows, REQUIRED
-from .reports import pdf_report, xlsx_report, csv_report
+from .report_builder import TYPES, report_dataset, render_report
+from .limits import RequestSizeLimit
+from .sources import list_sources, source_detail, ensure_sources
 
 app = FastAPI(
     title="Delivery Intelligence",
-    version="0.1.0",
+    version="0.2.0",
     docs_url="/api/docs",
     openapi_url="/api/openapi.json",
 )
@@ -50,6 +54,7 @@ app.add_middleware(
     allow_methods=["GET", "POST", "PATCH", "DELETE"],
     allow_headers=["Content-Type", "X-CSRF-Token"],
 )
+app.add_middleware(RequestSizeLimit)
 DB = Annotated[DBSession, Depends(get_db)]
 Reader = Annotated[User, Depends(require("read"))]
 Importer = Annotated[User, Depends(require("import"))]
@@ -61,12 +66,38 @@ def audit(db, user, action, detail=""):
     db.add(Audit(user_id=user.id, action=action, detail=detail[:500]))
 
 
+def parse_import(data, filename, db, user):
+    try:
+        return parse_file(data, filename)
+    except HTTPException as exc:
+        import json
+
+        safe_name = "".join(c for c in filename if c.isprintable())[:120]
+        audit(
+            db,
+            user,
+            "import.parse_failed",
+            json.dumps(
+                {
+                    "filename": safe_name or "Archivo",
+                    "message": str(exc.detail),
+                    "status": exc.status_code,
+                },
+                ensure_ascii=False,
+            ),
+        )
+        db.commit()
+        raise
+
+
 class Login(BaseModel):
     email: str = Field(max_length=254)
     password: str = Field(max_length=1024)
 
 
 class Profile(BaseModel):
+    first_name: str | None = Field(default=None, max_length=80)
+    last_name: str | None = Field(default=None, max_length=100)
     name: str = Field(min_length=2, max_length=100)
     title: str = Field(max_length=120)
 
@@ -79,6 +110,7 @@ class Password(BaseModel):
 class Preferences(BaseModel):
     theme: str = Field(default="system", pattern="^(light|dark|system)$")
     collapsed: bool = False
+    alert_notifications: bool = True
     cpi_threshold: float = Field(default=0.95, ge=0.1, le=2)
     spi_threshold: float = Field(default=0.95, ge=0.1, le=2)
     saved_views: list[dict] = Field(default_factory=list, max_length=20)
@@ -87,7 +119,7 @@ class Preferences(BaseModel):
 @app.get("/api/health")
 def health(db: DB):
     db.execute(select(1))
-    return {"status": "ok", "version": "0.1.0"}
+    return {"status": "ok", "version": "0.2.0"}
 
 
 @app.post("/api/auth/login")
@@ -155,6 +187,10 @@ def logout(request: Request, response: Response, db: DB, user: Reader):
 @app.patch("/api/profile")
 def profile(body: Profile, db: DB, user: Reader):
     user.name, user.title = body.name.strip(), body.title.strip()
+    if body.first_name is not None:
+        user.first_name = body.first_name.strip()
+    if body.last_name is not None:
+        user.last_name = body.last_name.strip()
     if len(user.name) < 2:
         raise HTTPException(422, "El nombre debe contener al menos dos caracteres.")
     audit(db, user, "profile.update")
@@ -209,6 +245,29 @@ def remove_photo(db: DB, user: Reader):
 def preferences(body: Preferences, db: DB, user: Reader):
     if len(str(body.saved_views)) > 20000:
         raise HTTPException(422, "Las vistas guardadas superan el límite.")
+    allowed = {
+        "start",
+        "end",
+        "department",
+        "project",
+        "status",
+        "program",
+        "currency",
+        "owner",
+        "source",
+        "cpi_min",
+        "cpi_max",
+    }
+    for view in body.saved_views:
+        if (
+            not isinstance(view.get("name"), str)
+            or not 1 <= len(view["name"].strip()) <= 70
+            or not isinstance(view.get("filters"), dict)
+            or not set(view["filters"]) <= allowed
+            or not all(isinstance(v, str) and len(v) <= 1000 for v in view["filters"].values())
+        ):
+            raise HTTPException(422, "Vista guardada inválida.")
+        filters(**view["filters"])
     user.preferences = body.model_dump()
     db.commit()
     return public_user(user)
@@ -222,15 +281,36 @@ def filters(
     status: str = "",
     program: str = "",
     currency: str = "EUR",
+    owner: str = "",
+    source: str = "",
+    cpi_min: str = "",
+    cpi_max: str = "",
 ):
     try:
+        start = date.fromisoformat(start).isoformat()
+        end = date.fromisoformat(end).isoformat()
         if date.fromisoformat(start) > date.fromisoformat(end) or not re.fullmatch(
             "[A-Z]{3}", currency
         ):
             raise ValueError()
     except ValueError:
         raise HTTPException(422, "Periodo o moneda inválidos.") from None
+    import math
+
+    try:
+        lower = float(cpi_min) if cpi_min else None
+        upper = float(cpi_max) if cpi_max else None
+        if any(
+            v is not None and (not math.isfinite(v) or not 0 <= v <= 100) for v in (lower, upper)
+        ) or (lower is not None and upper is not None and lower > upper):
+            raise ValueError()
+    except ValueError:
+        raise HTTPException(422, "Rango CPI inválido.") from None
     return dict(
+        owner=owner,
+        source=source,
+        cpi_min=lower,
+        cpi_max=upper,
         start=start,
         end=end,
         department=department,
@@ -246,6 +326,7 @@ def get_dashboard(db: DB, user: Reader, selected: dict = Depends(filters)):
     return dashboard(
         db,
         **selected,
+        user_id=user.id,
         cpi_threshold=user.preferences.get("cpi_threshold", 0.95),
         spi_threshold=user.preferences.get("spi_threshold", 0.95),
     )
@@ -260,6 +341,10 @@ def catalog(db: DB, user: Reader):
         "programs": sorted(set(p.program for p in projects)),
         "currencies": sorted(set(p.currency for p in projects)),
         "statuses": sorted(set(p.status for p in projects)),
+        "owners": sorted(set(p.owner for p in projects)),
+        "sources": [
+            {"id": s["id"], "name": s["name"]} for s in list_sources(db) if s["records"] > 0
+        ],
     }
 
 
@@ -277,16 +362,23 @@ def activities(pid: str, db: DB, user: Reader):
 @app.post("/api/alerts/acknowledge")
 def acknowledge(body: dict, db: DB, user: Reader):
     key = str(body.get("key", ""))
+    try:
+        when = date.fromisoformat(key.rsplit(":", 1)[-1]).isoformat()
+    except ValueError:
+        raise HTTPException(404, "Alerta no encontrada.") from None
     if key not in {
         a["key"]
         for a in dashboard(
             db,
+            start=when[:4] + "-01-01",
+            end=when,
+            user_id=user.id,
             cpi_threshold=user.preferences.get("cpi_threshold", 0.95),
             spi_threshold=user.preferences.get("spi_threshold", 0.95),
         )["alerts"]
     }:
         raise HTTPException(404, "Alerta no encontrada.")
-    if not db.get(Acknowledgement, key):
+    if not db.get(Acknowledgement, (key, user.id)):
         db.add(Acknowledgement(key=key, user_id=user.id))
         audit(db, user, "alert.acknowledge", key)
         db.commit()
@@ -304,15 +396,16 @@ def imports(db: DB, user: Reader):
             "valid": len(b.rows),
             "rejected": len(b.issues),
             "inserted": b.inserted,
+            "warnings": sum(len(r.get("warnings", [])) for r in b.rows),
         }
         for b in db.scalars(select(ImportBatch).order_by(ImportBatch.created.desc())).all()
     ]
 
 
 @app.post("/api/imports/inspect")
-async def inspect(file: UploadFile, user: Importer):
+async def inspect(file: UploadFile, db: DB, user: Importer):
     data = await file.read(5_000_001)
-    rows, columns = parse_file(data, file.filename or "")
+    rows, columns = parse_import(data, file.filename or "", db, user)
     return {
         "columns": columns,
         "preview": rows[:5],
@@ -339,7 +432,7 @@ async def validate(request: Request, db: DB, user: Importer):
             raise ValueError()
     except (ValueError, TypeError):
         raise HTTPException(422, "Mapeo inválido.") from None
-    rows, columns = parse_file(data, file.filename or "")
+    rows, columns = parse_import(data, file.filename or "", db, user)
     if not all(mapping.get(k, k) in columns for k in REQUIRED):
         raise HTTPException(422, "Faltan columnas obligatorias. Revisa el mapeo.")
     valid, issues = validate_rows(rows, mapping, db)
@@ -351,9 +444,25 @@ async def validate(request: Request, db: DB, user: Importer):
         issues=issues,
     )
     db.add(batch)
+    db.add(
+        SourceConfig(
+            id="import:" + batch.id, name=batch.filename, kind="Archivo", freshness_days=30
+        )
+    )
     audit(db, user, "import.validate", batch.id)
     db.commit()
-    return {"id": batch.id, "valid": len(valid), "rejected": len(issues), "issues": issues[:100]}
+    return {
+        "id": batch.id,
+        "valid": len(valid),
+        "rejected": len(issues),
+        "issues": issues[:100],
+        "warnings": sum(len(r.get("warnings", [])) for r in valid),
+        "warning_rows": [
+            {"row": r["project_id"] + " / " + r["date"], "messages": r["warnings"]}
+            for r in valid
+            if r.get("warnings")
+        ],
+    }
 
 
 @app.post("/api/imports/{batch_id}/confirm")
@@ -389,22 +498,83 @@ def confirm(batch_id: str, db: DB, user: Importer):
     return {"inserted": len(valid), "idempotent": False}
 
 
+@app.get("/api/reports/preview")
+def preview_report(
+    db: DB,
+    user: Exporter,
+    selected: dict = Depends(filters),
+    report_type: str = "executive",
+    indicators: str = "",
+):
+    if report_type not in TYPES:
+        raise HTTPException(422, "Tipo de informe no disponible.")
+    try:
+        return report_dataset(dashboard(db, **selected), report_type, indicators)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+
+
+@app.get("/api/reports/history")
+def report_history(db: DB, user: Exporter):
+    return [
+        dict(
+            id=r.id,
+            created=r.created,
+            type=r.report_type,
+            format=r.format,
+            filters=r.filters,
+            projects=r.project_count,
+            bytes=r.byte_count,
+        )
+        for r in db.scalars(
+            select(ReportRun)
+            .where(ReportRun.user_id == user.id)
+            .order_by(ReportRun.created.desc())
+            .limit(50)
+        ).all()
+    ]
+
+
 @app.get("/api/reports/{format}")
-def report(format: str, db: DB, user: Exporter, selected: dict = Depends(filters)):
-    data = dashboard(db, **selected)
-    formats = {
-        "pdf": (pdf_report, "application/pdf"),
-        "xlsx": (xlsx_report, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"),
-        "csv": (csv_report, "text/csv; charset=utf-8"),
+def report(
+    format: str,
+    db: DB,
+    user: Exporter,
+    selected: dict = Depends(filters),
+    report_type: str = "executive",
+    indicators: str = "",
+):
+    mimes = {
+        "pdf": "application/pdf",
+        "xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        "csv": "text/csv; charset=utf-8",
     }
-    if format not in formats:
+    if format not in mimes:
         raise HTTPException(404, "Formato no disponible.")
-    renderer, mime = formats[format]
-    audit(db, user, "report.export", format)
+    if report_type not in TYPES:
+        raise HTTPException(422, "Tipo de informe no disponible.")
+    data = dashboard(db, **selected)
+    try:
+        dataset = report_dataset(data, report_type, indicators)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    content = render_report(data, dataset, format)
+    db.add(
+        ReportRun(
+            id=str(uuid.uuid4()),
+            user_id=user.id,
+            report_type=report_type,
+            format=format,
+            filters={**selected, "indicators": indicators},
+            project_count=len(data["projects"]),
+            byte_count=len(content),
+        )
+    )
+    audit(db, user, "report.export", report_type + ":" + format)
     db.commit()
     return Response(
-        renderer(data),
-        media_type=mime,
+        content,
+        media_type=mimes[format],
         headers={
             "Content-Disposition": f'attachment; filename="delivery-intelligence.{format}"',
             "Cache-Control": "no-store",
@@ -412,10 +582,55 @@ def report(format: str, db: DB, user: Exporter, selected: dict = Depends(filters
     )
 
 
+@app.get("/api/sources")
+def get_sources(db: DB, user: Reader):
+    return list_sources(db)
+
+
+class SourceUpdate(BaseModel):
+    name: str = Field(min_length=2, max_length=160)
+    freshness_days: int = Field(ge=1, le=365)
+
+
+@app.patch("/api/sources/{source_id}")
+def update_source(source_id: str, body: SourceUpdate, db: DB, user: Admin):
+    ensure_sources(db)
+    config = db.get(SourceConfig, source_id)
+    if not config:
+        raise HTTPException(404, "Fuente no encontrada.")
+    config.name = body.name.strip()
+    if len(config.name) < 2:
+        raise HTTPException(422, "Introduce un nombre válido.")
+    config.freshness_days = body.freshness_days
+    audit(db, user, "source.configure", source_id)
+    db.commit()
+    return source_detail(db, source_id)
+
+
+@app.get("/api/sources/{source_id}")
+def get_source(source_id: str, db: DB, user: Reader):
+    source = source_detail(db, source_id)
+    if not source:
+        raise HTTPException(404, "Fuente no encontrada.")
+    return source
+
+
+@app.get("/api/imports/template")
+def import_template(user: Importer):
+    content = (
+        "project_id,date,bac,pv,ev,ac,currency\nDI-001,2026-12-29,120000,100000,99000,95000,EUR\n"
+    )
+    return Response(
+        content.encode("utf-8-sig"),
+        media_type="text/csv",
+        headers={"Content-Disposition": 'attachment; filename="ejemplo-snapshots.csv"'},
+    )
+
+
 @app.get("/api/system")
 def system(db: DB, user: Reader):
     return {
-        "version": "0.1.0",
+        "version": "0.2.0",
         "database": "PostgreSQL" if db.bind.dialect.name == "postgresql" else "SQLite (pruebas)",
         "projects": db.scalar(select(func.count(Project.id))),
         "snapshots": db.scalar(select(func.count(Snapshot.id))),
@@ -523,6 +738,8 @@ def github_sync(db: DB, user: Admin):
             db.add(issue)
         else:
             issue.title, issue.state, issue.synced_at = item["title"], item["state"], now()
+    ensure_sources(db)
+    db.get(SourceConfig, "github:issues").last_success = now()
     audit(db, user, "github.sync", repo)
     db.commit()
     return {"synced": len(items)}
@@ -532,13 +749,39 @@ def github_sync(db: DB, user: Admin):
 def dataset(db: DB, user: Exporter, selected: dict = Depends(filters)):
     from .dimensional import dimensional_export
 
+    content = dimensional_export(db, selected)
+    count = len(dashboard(db, **selected)["projects"])
+    db.add(
+        ReportRun(
+            id=str(uuid.uuid4()),
+            user_id=user.id,
+            report_type="dimensional",
+            format="zip",
+            filters=selected,
+            project_count=count,
+            byte_count=len(content),
+        )
+    )
     audit(db, user, "dataset.export", "star-schema")
     db.commit()
     return Response(
-        dimensional_export(db, selected),
+        content,
         media_type="application/zip",
         headers={
             "Content-Disposition": 'attachment; filename="delivery-star-schema.zip"',
             "Cache-Control": "no-store",
         },
     )
+
+
+@app.get("/api/processing-events")
+def processing_events(db: DB, user: Reader):
+    import json
+
+    events = db.scalars(
+        select(Audit)
+        .where(Audit.action == "import.parse_failed")
+        .order_by(Audit.id.desc())
+        .limit(100)
+    ).all()
+    return [dict(id=e.id, created=e.created, **json.loads(e.detail)) for e in events]

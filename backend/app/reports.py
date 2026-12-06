@@ -9,7 +9,7 @@ from reportlab.lib import colors
 from reportlab.lib.pagesizes import A4, landscape
 from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
 from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, Table as PDFTable, TableStyle
-from reportlab.graphics.shapes import Drawing, Polygon
+from reportlab.graphics.shapes import Drawing
 from xml.sax.saxutils import escape
 
 COLUMNS = [
@@ -93,7 +93,7 @@ def xlsx_report(data):
         ws.freeze_panes = "A2"
         ws.auto_filter.ref = ws.dimensions
         for cell in ws[1]:
-            cell.fill = PatternFill("solid", fgColor="52675D")
+            cell.fill = PatternFill("solid", fgColor="202326")
             cell.font = Font(color="FFFFFF", bold=True)
         for col in ws.columns:
             letter = col[0].column_letter
@@ -177,7 +177,21 @@ def xlsx_report(data):
         ("rate", "Tasa de validez"),
     ):
         quality.append([label, data["quality"][key]])
-    quality.append(["Denominador", data["quality"]["denominator"]])
+    quality.append(["Denominador de importación", data["quality"]["denominator"]])
+    quality.append([])
+    quality.append(["Calidad analítica", "Registros disponibles"])
+    available = data["quality"]["available"]
+    for key, label in (
+        ("total", "Registros evaluados"),
+        ("valid", "Registros válidos"),
+        ("rejected", "Registros con incidencias"),
+    ):
+        quality.append([label, available[key]])
+    quality.append(
+        ["Tasa analítica", available["rate"] / 100 if available["rate"] is not None else None]
+    )
+    quality.cell(quality.max_row, 2).number_format = "0.0%"
+    quality.append(["Denominador analítico", available["denominator"]])
     from openpyxl.workbook.properties import CalcProperties
     from openpyxl.formatting.rule import CellIsRule
 
@@ -211,7 +225,7 @@ def xlsx_report(data):
                     else "left",
                 )
         for cell in ws[1]:
-            cell.fill = PatternFill("solid", fgColor="52675D")
+            cell.fill = PatternFill("solid", fgColor="202326")
             cell.font = Font(name="Arial", size=10, bold=True, color="FFFFFF")
             cell.alignment = Alignment(vertical="center", horizontal="center")
         ws.auto_filter.ref = ws.dimensions
@@ -233,6 +247,17 @@ def xlsx_report(data):
     quality["B5"].number_format = "0.0%"
     summary["B2"] = datetime.fromisoformat(data["reference"]) if data["reference"] else None
     summary["B2"].number_format = "dd/mm/yyyy"
+    unit = "€" if data["currency"] == "EUR" else data["currency"]
+    for ws, cols in ((sheet, [5, 6, 7, 8, 9, 10, 13]), (calculation, [2, 3, 4, 5, 6, 7, 10])):
+        for col in cols:
+            for i in range(2, ws.max_row + 1):
+                ws.cell(i, col).number_format = f'#,##0.00 "{unit}";[Red]-#,##0.00 "{unit}"'
+    for row_number in [5, 6, 7, 8, 9, 10, 13, 14, 15]:
+        summary.cell(row_number, 2).number_format = f'#,##0.00 "{unit}";[Red]-#,##0.00 "{unit}"'
+    quality.column_dimensions["A"].width = 30
+    for row in [6, quality.max_row]:
+        quality.cell(row, 2).alignment = Alignment(wrap_text=True, vertical="center")
+        quality.row_dimensions[row].height = 50
     summary.freeze_panes = None
     summary.auto_filter.ref = None
     summary.column_dimensions["A"].width = 28
@@ -261,7 +286,7 @@ def xlsx_report(data):
         from openpyxl.chart.series import SeriesLabel
 
         for series, color, label in zip(
-            chart.series, ("52675D", "B46D5B"), ("Presupuesto", "Coste real")
+            chart.series, ("8B9198", "B46D5B"), ("Presupuesto", "Coste real")
         ):
             series.graphicalProperties.solidFill = color
             series.title = SeriesLabel(v=label)
@@ -301,18 +326,13 @@ def pdf_report(data):
             else "N/D"
         )
 
+    def date_display(value):
+        return datetime.fromisoformat(value).strftime("%d/%m/%Y") if value else "Sin datos"
+
     s = data["summary"]
-    mark = Drawing(42, 44)
-    for points, color in [
-        ([243, 75, 325, 26, 333, 55, 274, 91, 274, 136, 243, 117], "#AA796D"),
-        ([340, 26, 425, 75, 425, 117, 394, 136, 394, 91, 341, 59], "#B46D5B"),
-        ([243, 145, 335, 195, 425, 145, 425, 179, 335, 228, 243, 179], "#CCAD87"),
-        ([297, 110, 335, 88, 373, 110, 373, 154, 335, 176, 297, 154], "#F4F2EE"),
-    ]:
-        transformed = [
-            ((v - 230) * 0.19 if i % 2 == 0 else (239 - v) * 0.19) for i, v in enumerate(points)
-        ]
-        mark.add(Polygon(transformed, fillColor=colors.HexColor(color), strokeColor=None))
+    from .brand import logo_drawing
+
+    mark = logo_drawing(42)
     title = PDFTable(
         [[mark, Paragraph("Delivery Intelligence", styles["Brand"])]], colWidths=[55, 720]
     )
@@ -322,14 +342,14 @@ def pdf_report(data):
     subtitle = Paragraph("Informe ejecutivo de portafolio", styles["Heading2"])
     note = Paragraph(
         escape(
-            f"Referencia: {data['reference'] or 'Sin datos'}. Moneda: {data['currency']}. Datos de demostración e importaciones confirmadas."
+            f"Corte {'simulado' if data.get('simulation') else 'analítico'}: {date_display(data['reference'])}. Moneda: {data['currency']}. Generado: {date_display(data.get('current_date'))}."
         ),
         styles["Normal"],
     )
     period = data.get("filters", {})
     period_note = Paragraph(
         escape(
-            f"Periodo operativo: {period.get('start', '2026-01-01')} a {period.get('end', '2026-12-31')}. Proyectos seleccionados: {len(data['projects'])}."
+            f"Periodo operativo: {date_display(period.get('start'))} a {date_display(period.get('end'))}. Proyectos seleccionados: {len(data['projects'])}."
         ),
         styles["Normal"],
     )
@@ -337,8 +357,8 @@ def pdf_report(data):
         [
             ["Presupuesto", "Coste real", "CPI", "SPI", "Entregas a tiempo"],
             [
-                num(s["bac"], 0),
-                num(s["ac"], 0),
+                num(s["bac"], 2),
+                num(s["ac"], 2),
                 num(s["cpi"]),
                 num(s["spi"]),
                 num(s["otd"], 1) + " %",
@@ -430,10 +450,7 @@ def pdf_report(data):
         [
             Paragraph(escape(p["name"]), styles["TableText"]),
             Paragraph(escape(p["status"]), styles["TableText"]),
-            *[
-                num(p[k], 2 if k in ("cpi", "spi") else 0)
-                for k in ("bac", "pv", "ev", "ac", "cpi", "spi")
-            ],
+            *[num(p[k], 2) for k in ("bac", "pv", "ev", "ac", "cpi", "spi")],
         ]
         for p in data["projects"]
     ]
@@ -441,7 +458,7 @@ def pdf_report(data):
     table.setStyle(
         TableStyle(
             [
-                ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#52675D")),
+                ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#202326")),
                 ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
                 ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
                 ("FONTSIZE", (0, 0), (-1, -1), 9),
@@ -459,7 +476,7 @@ def pdf_report(data):
         Paragraph("Rendimiento operativo y calidad", styles["Heading3"]),
         Paragraph(
             escape(
-                f"Throughput: {s['throughput']} entregas. Lead time mediano: {num(s['lead_time'], 1)} días. Cycle time mediano: {num(s['cycle_time'], 1)} días. Importaciones: {data['quality']['valid']} filas válidas de {data['quality']['total']} evaluadas. La semilla sintética se excluye de la tasa de calidad de importación."
+                f"Throughput: {s['throughput']} entregas. Lead time mediano: {num(s['lead_time'], 1)} días. Cycle time mediano: {num(s['cycle_time'], 1)} días. Importaciones: {data['quality']['valid']} filas válidas de {data['quality']['total']} evaluadas. La semilla sintética se excluye de la tasa de importación. Calidad analítica: {data['quality']['available']['valid']} válidos de {data['quality']['available']['total']} registros evaluados."
             ),
             styles["Normal"],
         ),

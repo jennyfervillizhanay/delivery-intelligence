@@ -1,4 +1,5 @@
-from datetime import date
+from datetime import date, datetime
+from zoneinfo import ZoneInfo
 from decimal import Decimal, InvalidOperation
 from io import BytesIO
 from zipfile import ZipFile, BadZipFile
@@ -52,17 +53,23 @@ def validate_rows(rows, mapping, db):
         row = {
             field: str(original.get(mapping.get(field, field), "")).strip() for field in REQUIRED
         }
+        fields = []
         try:
-            if any(not row[k] for k in REQUIRED):
+            fields = [k for k in REQUIRED if not row[k]]
+            if fields:
                 raise ValueError("Faltan campos obligatorios.")
+            fields = ["project_id"]
             if row["project_id"] not in projects:
                 raise ValueError("El proyecto no existe.")
+            fields = ["date"]
             when = date.fromisoformat(row["date"])
             if when.isoformat() != row["date"]:
                 raise ValueError("Utiliza fechas ISO AAAA-MM-DD.")
+            fields = ["currency"]
             if row["currency"] != projects[row["project_id"]].currency:
                 raise ValueError("Moneda incompatible con el proyecto. No se convierte.")
             for field in ("bac", "pv", "ev", "ac"):
+                fields = [field]
                 value = Decimal(row[field])
                 if (
                     not value.is_finite()
@@ -72,12 +79,19 @@ def validate_rows(rows, mapping, db):
                 ):
                     raise ValueError("Importe inválido: máximo dos decimales, no negativo.")
                 row[field] = str(value)
+            fields = ["pv", "ev", "bac"]
             if Decimal(row["pv"]) > Decimal(row["bac"]) or Decimal(row["ev"]) > Decimal(row["bac"]):
                 raise ValueError("PV y EV no pueden superar BAC.")
+            fields = ["project_id", "date"]
             key = row["project_id"], row["date"]
             if key in seen or key in existing:
                 raise ValueError("Duplicado: proyecto y fecha ya presentes. No se sobrescribe.")
             seen.add(key)
+            row["warnings"] = (
+                ["Fecha futura: confirma que el registro corresponde a un escenario simulado."]
+                if when > datetime.now(ZoneInfo("Europe/Madrid")).date()
+                else []
+            )
             valid.append(row)
         except (ValueError, InvalidOperation) as exc:
             issues.append(
@@ -86,6 +100,8 @@ def validate_rows(rows, mapping, db):
                     "kind": "Duplicado" if "Duplicado" in str(exc) else "Error",
                     "message": str(exc),
                     "data": original,
+                    "normalized": row,
+                    "fields": fields,
                 }
             )
     return valid, issues

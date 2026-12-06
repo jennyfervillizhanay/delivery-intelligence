@@ -17,6 +17,10 @@ def dimensional_export(db, selected):
         if value:
             attr = "id" if key == "project" else key
             projects = [p for p in projects if getattr(p, attr) in value.split(",")]
+    from .analytics import dashboard
+
+    visible = {p["id"] for p in dashboard(db, **selected)["projects"]}
+    projects = [p for p in projects if p.id in visible]
     ids = [p.id for p in projects]
     snapshots = (
         db.scalars(

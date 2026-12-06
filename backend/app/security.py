@@ -59,5 +59,16 @@ def require(permission):
 def public_user(user):
     return {
         k: getattr(user, k)
-        for k in ("id", "email", "name", "role", "department", "title", "preferences", "photo")
+        for k in (
+            "id",
+            "email",
+            "name",
+            "role",
+            "department",
+            "title",
+            "preferences",
+            "photo",
+            "first_name",
+            "last_name",
+        )
     } | {"permissions": sorted(PERMISSIONS.get(user.role, set()))}

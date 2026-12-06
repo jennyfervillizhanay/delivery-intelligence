@@ -14,6 +14,8 @@ class User(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     email: Mapped[str] = mapped_column(String(254), unique=True)
     name: Mapped[str] = mapped_column(String(100))
+    first_name: Mapped[str] = mapped_column(String(80), default="")
+    last_name: Mapped[str] = mapped_column(String(100), default="")
     password_hash: Mapped[str]
     role: Mapped[str] = mapped_column(default="Administrador")
     department: Mapped[str] = mapped_column(default="PMO")
@@ -92,7 +94,7 @@ class Audit(Base):
 class Acknowledgement(Base):
     __tablename__ = "alert_acknowledgements"
     key: Mapped[str] = mapped_column(String(180), primary_key=True)
-    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), primary_key=True)
     created: Mapped[str] = mapped_column(default=now)
 
 
@@ -105,3 +107,25 @@ class ExternalIssue(Base):
     state: Mapped[str]
     url: Mapped[str]
     synced_at: Mapped[str] = mapped_column(default=now)
+
+
+class SourceConfig(Base):
+    __tablename__ = "source_configs"
+    id: Mapped[str] = mapped_column(String(80), primary_key=True)
+    name: Mapped[str] = mapped_column(String(160))
+    kind: Mapped[str] = mapped_column(String(30))
+    created: Mapped[str] = mapped_column(default=now)
+    freshness_days: Mapped[int] = mapped_column(default=7)
+    last_success: Mapped[str | None]
+
+
+class ReportRun(Base):
+    __tablename__ = "report_runs"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    created: Mapped[str] = mapped_column(default=now)
+    report_type: Mapped[str] = mapped_column(String(30))
+    format: Mapped[str] = mapped_column(String(8))
+    filters: Mapped[dict] = mapped_column(JSON)
+    project_count: Mapped[int]
+    byte_count: Mapped[int]
