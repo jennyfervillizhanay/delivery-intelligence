@@ -1,4 +1,5 @@
 export interface Preferences {
+  alert_notifications?: boolean;
   cpi_threshold?: number;
   spi_threshold?: number;
   theme: "light" | "dark" | "system";
@@ -7,6 +8,8 @@ export interface Preferences {
 }
 export interface User {
   id: number;
+  first_name: string;
+  last_name: string;
   email: string;
   name: string;
   title: string;
@@ -47,6 +50,9 @@ export interface Metrics {
   cycle_distribution: number[];
 }
 export interface Project extends Metrics {
+  health: string;
+  operational_status: string;
+  progress_variance: number | null;
   id: string;
   name: string;
   department: string;
@@ -60,6 +66,14 @@ export interface Project extends Metrics {
   actual_pct: number | null;
 }
 export interface History {
+  cpi: number | null;
+  spi: number | null;
+  otd: number | null;
+  cost_variance_pct: number | null;
+  period_pv: number | null;
+  period_ev: number | null;
+  period_ac: number | null;
+  period_complete: boolean;
   date: string;
   pv: number;
   ev: number;
@@ -77,6 +91,8 @@ export interface Alert {
   acknowledged: boolean;
 }
 export interface Issue {
+  fields?: string[];
+  normalized?: Record<string, string>;
   batch: string;
   filename: string;
   row: number;
@@ -85,12 +101,20 @@ export interface Issue {
   data: Record<string, string>;
 }
 export interface Dashboard {
+  filters: Filters;
+  simulation: boolean;
+  future_reference: boolean;
+  current_date: string;
+  baseline_note: string;
   summary: Metrics;
   projects: Project[];
   history: History[];
   statuses: Record<string, number>;
   alerts: Alert[];
   quality: {
+    available: RecordQuality;
+    duplicates: number;
+    warnings: number;
     valid: number;
     rejected: number;
     total: number;
@@ -110,8 +134,14 @@ export interface Filters {
   status: string;
   program: string;
   currency: string;
+  owner: string;
+  source: string;
+  cpi_min: string;
+  cpi_max: string;
 }
 export interface Catalog {
+  owners: string[];
+  sources: { id: string; name: string }[];
   projects: { id: string; name: string }[];
   departments: string[];
   programs: string[];
@@ -126,4 +156,42 @@ export const defaultFilters: Filters = {
   status: "",
   program: "",
   currency: "EUR",
+  owner: "",
+  source: "",
+  cpi_min: "",
+  cpi_max: "",
 };
+
+export interface RecordQuality {
+  total: number;
+  valid: number;
+  rejected: number;
+  rate: number | null;
+  denominator: string;
+  rules: Record<string, { passed: number; total: number; rate: number | null }>;
+  issues: {
+    entity: string;
+    key: string;
+    project: string;
+    fields: string[];
+    message: string;
+  }[];
+}
+export interface Source {
+  id: string;
+  name: string;
+  kind: string;
+  status: string;
+  records: number;
+  errors: number;
+  created: string;
+  last_update: string | null;
+  reference: string | null;
+  freshness: string;
+  freshness_days: number;
+  origin: string;
+  synthetic: boolean;
+  issues?: Issue[];
+  history?: { action: string; date: string }[];
+  technical?: Record<string, string>;
+}

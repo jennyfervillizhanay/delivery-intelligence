@@ -1,68 +1,67 @@
-import { useEffect, useRef, useState } from "react";
-import type { FormEvent } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { LucideIcon } from "lucide-react";
 import {
-  NavLink,
+  Activity,
+  Bell,
+  ChartNoAxesCombined,
+  Check,
+  ChevronDown,
+  Coins,
+  Database,
+  FileText,
+  Folder,
+  Home,
+  Layers,
+  LogOut,
+  Menu,
+  PanelLeftClose,
+  PanelLeftOpen,
+  Plug,
+  Search,
+  Settings as SettingsIcon,
+  ShieldCheck,
+  TrendingUp,
+  Upload,
+  UserRound,
+  X,
+} from "lucide-react";
+import type { ReactNode } from "react";
+import { useEffect, useRef, useState } from "react";
+import {
   Link,
+  NavLink,
   Route,
   Routes,
   useLocation,
   useNavigate,
 } from "react-router-dom";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { ApiError, api, dateLabel, setCsrf } from "./api";
 import {
-  Home,
-  Layers,
-  Folder,
-  ChartNoAxesCombined,
-  TrendingUp,
-  Coins,
-  Activity,
-  Database,
-  Upload,
-  ShieldCheck,
-  Plug,
-  FileText,
-  Settings as SettingsIcon,
-  Search,
-  Bell,
-  ChevronDown,
-  PanelLeftClose,
-  PanelLeftOpen,
-  SlidersHorizontal,
-  LogOut,
-  UserRound,
-  X,
-  Menu,
-  Eye,
-  EyeOff,
-  Bookmark,
-  Check,
-} from "lucide-react";
-import { api, setCsrf, ApiError, dateLabel } from "./api";
-import type { Catalog, Dashboard, Filters, Preferences, User } from "./types";
-import { defaultFilters } from "./types";
-import { Panel, Modal, Empty } from "./components/ui";
-import {
+  Alerts,
   Executive,
   Financial,
   Operational,
-  Alerts,
 } from "./components/analytics";
 import { EVMChart } from "./components/charts";
+import { FiltersBar } from "./components/FiltersBar";
+import { Login } from "./components/Login";
 import ProjectTable from "./components/ProjectTable";
+import { Empty, Modal, Panel } from "./components/ui";
 import {
-  Indicators,
   Imports,
+  Indicators,
+  Integrations,
+  ProfilePage,
+  ProjectDetail,
   Quality,
   Reports,
-  Integrations,
-  Sources,
-  ProfilePage,
   Settings,
-  ProjectDetail,
+  Sources,
   indicatorDefinitions,
 } from "./pages";
+import { ProjectDirectory } from "./pages/ProjectDirectory";
+import type { Catalog, Dashboard, Filters, Preferences, User } from "./types";
+import { defaultFilters } from "./types";
 const groups: { name: string; items: [string, string, LucideIcon][] }[] = [
   {
     name: "Inteligencia de negocio",
@@ -85,7 +84,7 @@ const groups: { name: string; items: [string, string, LucideIcon][] }[] = [
       ["/integraciones", "Integraciones", Plug],
     ],
   },
-  { name: "Reporting", items: [["/informes", "Informes", FileText]] },
+  { name: "Informes", items: [["/informes", "Informes", FileText]] },
   {
     name: "Administración",
     items: [["/configuracion", "Configuración", SettingsIcon]],
@@ -114,118 +113,80 @@ const descriptions: Record<string, string> = {
   "/perfil": "Gestiona tu información y la seguridad de tu cuenta.",
   "/alertas": "Desviaciones que requieren revisión y seguimiento.",
 };
-function Login({ onLogin }: { onLogin: (u: User) => void }) {
-  const [email, setEmail] = useState("admin@delivery.local");
-  const [password, setPassword] = useState("");
-  const [show, setShow] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
-  async function submit(e: FormEvent) {
-    e.preventDefault();
-    setBusy(true);
-    setError("");
-    try {
-      const result = await api<{ user: User; csrf: string }>("/auth/login", {
-        method: "POST",
-        body: JSON.stringify({ email, password }),
-      });
-      setCsrf(result.csrf);
-      onLogin(result.user);
-    } catch (e) {
-      setError((e as Error).message);
-    } finally {
-      setBusy(false);
-    }
-  }
-  return (
-    <main className="login-page">
-      <div className="login-ambient" />
-      <div className="login-form">
-        <div className="login-brand">
-          <img src="/brand/symbol.svg" alt="" />
-          <h1>Delivery Intelligence</h1>
-        </div>
-        <h2>Accede a tu espacio</h2>
-        <p className="muted">Introduce tus credenciales para continuar.</p>
-        <form className="form-stack" onSubmit={submit}>
-          <label>
-            Correo electrónico
-            <input
-              autoComplete="username"
-              type="email"
-              required
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-            />
-          </label>
-          <label>
-            Contraseña
-            <div className="password-field">
-              <input
-                autoComplete="current-password"
-                type={show ? "text" : "password"}
-                required
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-              />
-              <button
-                type="button"
-                className="icon-button"
-                onClick={() => setShow(!show)}
-                aria-label={show ? "Ocultar contraseña" : "Mostrar contraseña"}
-              >
-                {show ? <EyeOff size={18} /> : <Eye size={18} />}
-              </button>
-            </div>
-          </label>
-          {error && (
-            <p className="error" role="alert">
-              {error}
-            </p>
-          )}
-          <button className="button primary" disabled={busy}>
-            {busy ? "Verificando…" : "Iniciar sesión"}
-          </button>
-        </form>
-        <p className="login-foot">Instalación local · Acceso protegido</p>
+
+function Analytic({
+  data,
+  error,
+  loading,
+  retry,
+  children,
+}: {
+  data?: Dashboard;
+  error: Error | null;
+  loading: boolean;
+  retry: () => void;
+  children: (d: Dashboard) => ReactNode;
+}) {
+  if (error)
+    return (
+      <div className="error" role="alert">
+        {error.message}
+        <button className="button" onClick={retry}>
+          Reintentar
+        </button>
       </div>
-    </main>
-  );
+    );
+  if (loading || !data)
+    return (
+      <div className="skeleton-grid" role="status" aria-label="Cargando datos">
+        {[1, 2, 3, 4].map((i) => (
+          <div key={i} className="skeleton" />
+        ))}
+      </div>
+    );
+  return <>{children(data)}</>;
 }
 export default function App() {
-  const client = useQueryClient();
-  const navigate = useNavigate();
-  const location = useLocation();
-  const [user, setUser] = useState<User | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [toast, setToast] = useState("");
+  const client = useQueryClient(),
+    navigate = useNavigate(),
+    location = useLocation();
+  const [user, setUser] = useState<User | null>(null),
+    [loading, setLoading] = useState(true),
+    [initialError, setInitialError] = useState(""),
+    [authAttempt, setAuthAttempt] = useState(0),
+    [notice, setNotice] = useState("");
+  const [filters, setFilters] = useState<Filters>(defaultFilters),
+    [mobile, setMobile] = useState(false),
+    [userMenu, setUserMenu] = useState(false),
+    [searchOpen, setSearchOpen] = useState(false),
+    [search, setSearch] = useState(""),
+    [saveView, setSaveView] = useState(false),
+    [viewName, setViewName] = useState(""),
+    [toast, setToast] = useState("");
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const [filters, setFilters] = useState<Filters>(defaultFilters);
-  const [advanced, setAdvanced] = useState(false);
-  const [searchOpen, setSearchOpen] = useState(false);
-  const [search, setSearch] = useState("");
-  const [userMenu, setUserMenu] = useState(false);
-  const [mobile, setMobile] = useState(false);
-  const [saveView, setSaveView] = useState(false);
-  const [viewName, setViewName] = useState("");
-  const notify = (s: string) => {
-    setToast(s);
+  const notify = (message: string) => {
+    setToast(message);
     if (timer.current) clearTimeout(timer.current);
     timer.current = setTimeout(() => setToast(""), 5000);
   };
   useEffect(() => {
+    setLoading(true);
+    setInitialError("");
     api<{ user: User; csrf: string }>("/auth/me")
       .then((r) => {
         setCsrf(r.csrf);
         setUser(r.user);
       })
-      .catch(() => {})
+      .catch((e) => {
+        if (!(e instanceof ApiError) || e.status !== 401)
+          setInitialError(e.message);
+      })
       .finally(() => setLoading(false));
-  }, []);
+  }, [authAttempt]);
   useEffect(() => {
     const theme =
       user?.preferences.theme || localStorage.getItem("di-theme") || "system";
-    const media = window.matchMedia("(prefers-color-scheme: dark)");
+    const media = matchMedia("(prefers-color-scheme: dark)");
     const apply = () =>
       (document.documentElement.dataset.theme =
         theme === "system" ? (media.matches ? "dark" : "light") : theme);
@@ -234,14 +195,23 @@ export default function App() {
     return () => media.removeEventListener("change", apply);
   }, [user?.preferences.theme]);
   useEffect(() => {
+    const expired = () => {
+      setUser(null);
+      client.clear();
+      setNotice("La sesión ha caducado. Inicia sesión para continuar.");
+    };
+    window.addEventListener("delivery-session-expired", expired);
+    return () =>
+      window.removeEventListener("delivery-session-expired", expired);
+  }, [client]);
+  useEffect(() => {
     const handler = (e: KeyboardEvent) => {
-      if ((e.metaKey || e.ctrlKey) && e.key === "k") {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
         e.preventDefault();
         setSearchOpen((v) => !v);
       }
       if (e.key === "Escape") {
         setUserMenu(false);
-        setAdvanced(false);
         setMobile(false);
       }
     };
@@ -251,67 +221,10 @@ export default function App() {
   useEffect(() => {
     setMobile(false);
     setUserMenu(false);
-    setAdvanced(false);
+    document
+      .querySelector<HTMLElement>("main h1")
+      ?.focus({ preventScroll: true });
   }, [location.pathname]);
-  const catalog = useQuery({
-    queryKey: ["catalog"],
-    queryFn: () => api<Catalog>("/catalog"),
-    enabled: !!user,
-  });
-  const dashboard = useQuery({
-    queryKey: ["dashboard", filters],
-    queryFn: () =>
-      api<Dashboard>("/dashboard?" + new URLSearchParams({ ...filters })),
-    enabled: !!user,
-  });
-  useEffect(() => {
-    if (dashboard.error instanceof ApiError && dashboard.error.status === 401) {
-      setUser(null);
-      client.clear();
-    }
-  }, [dashboard.error, client]);
-  const onPreferences = async (p: Preferences) => {
-    const u = await api<User>("/preferences", {
-      method: "PATCH",
-      body: JSON.stringify(p),
-    });
-    localStorage.setItem("di-theme", p.theme);
-    setUser(u);
-    client.invalidateQueries({ queryKey: ["dashboard"] });
-  };
-  const prefs: Preferences = {
-    theme: "system",
-    collapsed: false,
-    saved_views: [],
-    ...user?.preferences,
-  };
-  if (loading)
-    return (
-      <div className="app-loading">
-        <img src="/brand/symbol.svg" alt="" />
-        Cargando Delivery Intelligence…
-      </div>
-    );
-  if (!user)
-    return (
-      <Login
-        onLogin={(u) => {
-          client.clear();
-          setUser(u);
-        }}
-      />
-    );
-  const flat = groups.flatMap((g) => g.items);
-  const title =
-    flat.find(([path]) => path === location.pathname)?.[1] ||
-    (location.pathname.startsWith("/proyectos/")
-      ? "Ficha de proyecto"
-      : location.pathname === "/perfil"
-        ? "Mi perfil"
-        : location.pathname === "/alertas"
-          ? "Alertas y eventos"
-          : "Página no encontrada");
-  const data = dashboard.data;
   const analytical =
     [
       "/",
@@ -323,12 +236,107 @@ export default function App() {
       "/tendencias",
       "/informes",
       "/alertas",
+      "/calidad",
     ].includes(location.pathname) ||
     location.pathname.startsWith("/proyectos/");
-  const activeCount = Object.entries(filters).filter(
-    ([k, v]) => v !== defaultFilters[k as keyof Filters],
-  ).length;
+  const catalog = useQuery({
+    queryKey: ["catalog"],
+    queryFn: () => api<Catalog>("/catalog"),
+    enabled: !!user,
+  });
+  const routeProject = location.pathname.startsWith("/proyectos/")
+    ? decodeURIComponent(location.pathname.split("/").at(-1) || "")
+    : "";
+  const effectiveFilters = routeProject
+    ? { ...filters, project: routeProject }
+    : filters;
+  const dashboard = useQuery({
+    queryKey: ["dashboard", effectiveFilters],
+    queryFn: () =>
+      api<Dashboard>(
+        "/dashboard?" + new URLSearchParams({ ...effectiveFilters }),
+      ),
+    enabled: !!user && analytical,
+  });
+  const data = dashboard.data,
+    prefs: Preferences = {
+      theme: "system",
+      collapsed: false,
+      saved_views: [],
+      ...user?.preferences,
+    };
+  const onPreferences = async (p: Preferences) => {
+    const u = await api<User>("/preferences", {
+      method: "PATCH",
+      body: JSON.stringify(p),
+    });
+    localStorage.setItem("di-theme", p.theme);
+    setUser(u);
+    client.invalidateQueries({ queryKey: ["dashboard"] });
+  };
+  if (loading)
+    return (
+      <div className="app-loading">
+        <img src="/brand/symbol.svg" alt="" />
+        Cargando Delivery Intelligence…
+      </div>
+    );
+  if (initialError && !user)
+    return (
+      <main className="login-page">
+        <div className="login-form">
+          <h1>Conexión no disponible</h1>
+          <p role="alert">{initialError}</p>
+          <button
+            className="button primary"
+            onClick={() => setAuthAttempt((v) => v + 1)}
+          >
+            Reintentar conexión
+          </button>
+        </div>
+      </main>
+    );
+  if (!user)
+    return (
+      <>
+        {notice && (
+          <p className="session-notice" role="status">
+            {notice}
+          </p>
+        )}
+        <Login
+          onLogin={(u) => {
+            setNotice("");
+            setUser(u);
+            client.clear();
+          }}
+        />
+      </>
+    );
   const can = (permission: string) => user.permissions.includes(permission);
+  const flat = groups
+    .flatMap((g) => g.items)
+    .filter(([path]) => path !== "/importaciones" || can("import"))
+    .filter(([path]) => path !== "/informes" || can("export"));
+  const title =
+    flat.find(([path]) => path === location.pathname)?.[1] ||
+    (location.pathname.startsWith("/proyectos/")
+      ? "Ficha de proyecto"
+      : location.pathname === "/perfil"
+        ? "Mi perfil"
+        : location.pathname === "/alertas"
+          ? "Alertas y eventos"
+          : "Página no encontrada");
+  const view = (render: (d: Dashboard) => ReactNode) => (
+    <Analytic
+      data={data}
+      error={dashboard.error}
+      loading={dashboard.isLoading}
+      retry={() => dashboard.refetch()}
+    >
+      {render}
+    </Analytic>
+  );
   return (
     <div
       className={
@@ -361,13 +369,15 @@ export default function App() {
               prefs.collapsed ? "Expandir navegación" : "Contraer navegación"
             }
             onClick={() =>
-              onPreferences({ ...prefs, collapsed: !prefs.collapsed })
+              onPreferences({ ...prefs, collapsed: !prefs.collapsed }).catch(
+                (e) => notify(e.message),
+              )
             }
           >
             {prefs.collapsed ? (
-              <PanelLeftOpen size={17} />
+              <PanelLeftOpen size={18} />
             ) : (
-              <PanelLeftClose size={17} />
+              <PanelLeftClose size={18} />
             )}
           </button>
         </div>
@@ -376,16 +386,16 @@ export default function App() {
             <div className="nav-group" key={g.name}>
               <p>{g.name}</p>
               {g.items
-                .filter(([path]) => path !== "/importaciones" || can("import"))
-                .filter(([path]) => path !== "/informes" || can("export"))
+                .filter(([path]) => flat.some(([visible]) => visible === path))
                 .map(([path, label, Icon]) => (
                   <NavLink
                     key={path}
                     to={path}
                     end={path === "/"}
                     title={prefs.collapsed ? label : undefined}
+                    aria-label={label}
                   >
-                    <Icon size={19} strokeWidth={1.6} />
+                    <Icon size={20} strokeWidth={1.6} />
                     <span>{label}</span>
                   </NavLink>
                 ))}
@@ -394,18 +404,18 @@ export default function App() {
         </nav>
         <div className="sidebar-footer">
           <span className="environment-dot" />
-          <span>Entorno de demostración</span>
-          <small>v0.1</small>
+          <span>Demostración</span>
+          <small>v0.2</small>
         </div>
       </aside>
-      <div className="workspace">
+      <div className="workspace" inert={mobile}>
         <header className="topbar">
           <button
             className="icon-button mobile-toggle"
             aria-label="Abrir navegación"
-            onClick={() => setMobile(!mobile)}
+            onClick={() => setMobile(true)}
           >
-            <Menu size={21} />
+            <Menu size={22} />
           </button>
           <button className="global-search" onClick={() => setSearchOpen(true)}>
             <Search size={20} />
@@ -418,8 +428,9 @@ export default function App() {
               to="/alertas"
               aria-label="Consultar notificaciones"
             >
-              <Bell size={20} />
-              {data?.alerts.some((a) => !a.acknowledged) && <i />}
+              <Bell size={21} />
+              {prefs.alert_notifications !== false &&
+                data?.alerts.some((a) => !a.acknowledged) && <i />}
             </Link>
             <span className="topbar-divider" />
             <div className="popover-anchor">
@@ -465,10 +476,14 @@ export default function App() {
                     <hr />
                     <button
                       onClick={async () => {
-                        await api("/auth/logout", { method: "POST" });
-                        setUser(null);
-                        client.clear();
-                        navigate("/");
+                        try {
+                          await api("/auth/logout", { method: "POST" });
+                          setUser(null);
+                          client.clear();
+                          navigate("/");
+                        } catch (e) {
+                          notify((e as Error).message);
+                        }
                       }}
                     >
                       <LogOut size={17} />
@@ -483,351 +498,173 @@ export default function App() {
         <main id="main">
           <div className="page-heading">
             <div>
-              <div className="eyebrow page-eyebrow">
-                ESPACIO DE TRABAJO /{" "}
-                {location.pathname === "/configuracion"
-                  ? "PREFERENCIAS"
-                  : "ANALÍTICA DE PROYECTOS"}
-              </div>
-              <h1>{title}</h1>
+              <h1 tabIndex={-1}>{title}</h1>
               <p>
                 {descriptions[location.pathname] ||
-                  "Análisis detallado del rendimiento y sus datos de origen."}
+                  "Análisis del rendimiento y trazabilidad del proyecto."}
               </p>
             </div>
-            <div className="reference">
-              <span className="live-dot" />
-              Corte: {dateLabel(data?.reference)}
-            </div>
+            {analytical && data?.reference && (
+              <div className="reference">
+                <span className="small muted">
+                  {data.simulation ? "Corte simulado" : "Corte analítico"}
+                </span>
+                <strong>{dateLabel(data.reference)}</strong>
+              </div>
+            )}
           </div>
           {analytical && (
             <>
-              <div className="filter-bar">
-                <div className="filter-main">
-                  <label className="period-filter">
-                    <span className="sr-only">Desde</span>
-                    <input
-                      aria-label="Fecha inicial"
-                      type="date"
-                      value={filters.start}
-                      onChange={(e) =>
-                        setFilters({ ...filters, start: e.target.value })
-                      }
-                    />
-                    <span>–</span>
-                    <input
-                      aria-label="Fecha final"
-                      type="date"
-                      value={filters.end}
-                      onChange={(e) =>
-                        setFilters({ ...filters, end: e.target.value })
-                      }
-                    />
-                  </label>
-                  <select
-                    aria-label="Filtrar por departamento"
-                    value={filters.department}
-                    onChange={(e) =>
-                      setFilters({ ...filters, department: e.target.value })
-                    }
-                  >
-                    <option value="">Todos los departamentos</option>
-                    {catalog.data?.departments.map((d) => (
-                      <option key={d}>{d}</option>
-                    ))}
-                  </select>
-                  <select
-                    aria-label="Filtrar por proyecto"
-                    value={filters.project}
-                    onChange={(e) =>
-                      setFilters({ ...filters, project: e.target.value })
-                    }
-                  >
-                    <option value="">Todos los proyectos</option>
-                    {catalog.data?.projects.map((p) => (
-                      <option key={p.id} value={p.id}>
-                        {p.name}
-                      </option>
-                    ))}
-                  </select>
-                  <button
-                    className={"button " + (advanced ? "selected" : "")}
-                    onClick={() => setAdvanced(!advanced)}
-                    aria-expanded={advanced}
-                  >
-                    <SlidersHorizontal size={17} />
-                    <span>Filtros{activeCount ? " · " + activeCount : ""}</span>
-                  </button>
-                </div>
-                <div className="view-actions">
-                  <button
-                    className="icon-button"
-                    aria-label="Guardar vista"
-                    onClick={() => setSaveView(true)}
-                  >
-                    <Bookmark size={18} />
-                  </button>
-                  {activeCount > 0 && (
-                    <button
-                      className="text-link"
-                      onClick={() => setFilters(defaultFilters)}
-                    >
-                      Restablecer
-                    </button>
-                  )}
-                </div>
-              </div>
-              {advanced && (
-                <div className="advanced-filters panel">
-                  <label>
-                    Programa
-                    <select
-                      multiple
-                      value={filters.program ? filters.program.split(",") : []}
-                      onChange={(e) =>
-                        setFilters({
-                          ...filters,
-                          program: Array.from(e.target.selectedOptions)
-                            .map((o) => o.value)
-                            .filter(Boolean)
-                            .join(","),
-                        })
-                      }
-                    >
-                      <option value="">Todos los programas</option>
-                      {catalog.data?.programs.map((p) => (
-                        <option key={p}>{p}</option>
-                      ))}
-                    </select>
-                  </label>
-                  <label>
-                    Estado
-                    <select
-                      multiple
-                      value={filters.status ? filters.status.split(",") : []}
-                      onChange={(e) =>
-                        setFilters({
-                          ...filters,
-                          status: Array.from(e.target.selectedOptions)
-                            .map((o) => o.value)
-                            .filter(Boolean)
-                            .join(","),
-                        })
-                      }
-                    >
-                      <option value="">Todos los estados</option>
-                      {catalog.data?.statuses.map((s) => (
-                        <option key={s}>{s}</option>
-                      ))}
-                    </select>
-                  </label>
-                  <label>
-                    Moneda
-                    <select
-                      value={filters.currency}
-                      onChange={(e) =>
-                        setFilters({ ...filters, currency: e.target.value })
-                      }
-                    >
-                      {catalog.data?.currencies.map((s) => (
-                        <option key={s}>{s}</option>
-                      ))}
-                    </select>
-                  </label>
-                  <label>
-                    Vistas guardadas
-                    <select
-                      aria-label="Vistas guardadas"
-                      value=""
-                      onChange={(e) => {
-                        const view = prefs.saved_views[Number(e.target.value)];
-                        if (view) setFilters(view.filters);
-                      }}
-                    >
-                      <option value="">Seleccionar vista</option>
-                      {prefs.saved_views.map((v, i) => (
-                        <option key={i} value={i}>
-                          {v.name}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                </div>
-              )}
-              {activeCount > 0 && (
-                <div className="filter-chips">
-                  {Object.entries(filters)
-                    .filter(
-                      ([k, v]) => v !== defaultFilters[k as keyof Filters],
-                    )
-                    .map(([key, value]) => (
-                      <button
-                        key={key}
-                        onClick={() =>
-                          setFilters({
-                            ...filters,
-                            [key]: defaultFilters[key as keyof Filters],
-                          })
-                        }
-                      >
-                        {
-                          (
-                            {
-                              start: "Desde",
-                              end: "Hasta",
-                              department: "Departamento",
-                              project: "Proyecto",
-                              status: "Estado",
-                              program: "Programa",
-                              currency: "Moneda",
-                            } as Record<string, string>
-                          )[key]
-                        }
-                        : {value}
-                        <X size={12} />
-                      </button>
-                    ))}
-                </div>
+              <FiltersBar
+                lockedProject={routeProject || undefined}
+                filters={filters}
+                setFilters={setFilters}
+                catalog={catalog.data}
+                preferences={prefs}
+                onSave={() => setSaveView(true)}
+              />
+              {data?.future_reference && (
+                <p className="simulation-note">
+                  Escenario de demostración con datos sintéticos posteriores a
+                  la fecha actual ({dateLabel(data.current_date)}). No
+                  representa resultados reales observados.
+                </p>
               )}
             </>
           )}
-          {dashboard.isLoading && (
-            <div
-              className="skeleton-grid"
-              role="status"
-              aria-label="Cargando datos"
-            >
-              {[1, 2, 3, 4, 5, 6].map((n) => (
-                <div className="skeleton" key={n} />
+          <Routes>
+            <Route
+              path="/"
+              element={view((d) => (
+                <Executive data={d} setFilters={setFilters} />
               ))}
-            </div>
-          )}
-          {dashboard.error && (
-            <div className="error" role="alert">
-              {dashboard.error.message}
-              <button className="button" onClick={() => dashboard.refetch()}>
-                Reintentar
-              </button>
-            </div>
-          )}
-          {data && (
-            <Routes>
-              <Route
-                path="/"
-                element={<Executive data={data} setFilters={setFilters} />}
-              />
-              <Route
-                path="/portafolio"
-                element={
-                  <Panel title="Portafolio de proyectos">
-                    <ProjectTable projects={data.projects} />
-                  </Panel>
-                }
-              />
-              <Route
-                path="/proyectos"
-                element={
-                  <Panel title="Proyectos tecnológicos">
-                    <ProjectTable projects={data.projects} />
-                  </Panel>
-                }
-              />
-              <Route
-                path="/proyectos/:id"
-                element={<ProjectDetail filters={filters} />}
-              />
-              <Route path="/indicadores" element={<Indicators data={data} />} />
-              <Route
-                path="/analisis-financiero"
-                element={<Financial data={data} />}
-              />
-              <Route
-                path="/analisis-operativo"
-                element={<Operational data={data} />}
-              />
-              <Route
-                path="/tendencias"
-                element={
-                  <>
-                    <EVMChart history={data.history} currency={data.currency} />
-                    <Panel title="Procedencia de los históricos">
-                      <p>
-                        Snapshots persistentes por proyecto y fecha. Los datos
-                        iniciales son sintéticos y reproducibles; los importados
-                        conservan su lote de origen.
-                      </p>
-                      <p className="small muted">
-                        Los valores son acumulados a cada corte. La vista
-                        mensual muestra diferencias entre snapshots, no costes
-                        transaccionales. El primer punto usa el acumulado
-                        disponible.
-                      </p>
-                    </Panel>
-                  </>
-                }
-              />
-              <Route path="/fuentes" element={<Sources data={data} />} />
-              <Route
-                path="/importaciones"
-                element={
-                  can("import") ? (
-                    <Imports notify={notify} />
-                  ) : (
-                    <Empty>Tu rol no permite importar datos.</Empty>
-                  )
-                }
-              />
-              <Route path="/calidad" element={<Quality data={data} />} />
-              <Route
-                path="/integraciones"
-                element={
-                  <Integrations notify={notify} isAdmin={can("admin")} />
-                }
-              />
-              <Route
-                path="/informes"
-                element={
-                  can("export") ? (
-                    <Reports filters={filters} notify={notify} />
-                  ) : (
-                    <Empty>Tu rol no permite exportar informes.</Empty>
-                  )
-                }
-              />
-              <Route
-                path="/perfil"
-                element={
-                  <ProfilePage user={user} onUpdate={setUser} notify={notify} />
-                }
-              />
-              <Route
-                path="/configuracion"
-                element={
-                  <Settings
-                    user={user}
-                    onPreferences={onPreferences}
-                    notify={notify}
+            />
+            <Route
+              path="/portafolio"
+              element={view((d) => (
+                <Panel title="Comparativa de inversiones">
+                  <ProjectTable
+                    projects={d.projects}
+                    canExport={can("export")}
+                    filters={filters}
                   />
-                }
-              />
-              <Route path="/alertas" element={<Alerts data={data} full />} />
-              <Route
-                path="*"
-                element={
-                  <Empty>
-                    Página no encontrada.{" "}
-                    <Link to="/">Volver a la vista ejecutiva</Link>
-                  </Empty>
-                }
-              />
-            </Routes>
-          )}
+                </Panel>
+              ))}
+            />
+            <Route
+              path="/proyectos"
+              element={view((d) => (
+                <ProjectDirectory data={d} />
+              ))}
+            />
+            <Route
+              path="/proyectos/:id"
+              element={
+                <ProjectDetail filters={filters} canExport={can("export")} />
+              }
+            />
+            <Route
+              path="/indicadores"
+              element={view((d) => (
+                <Indicators data={d} />
+              ))}
+            />
+            <Route
+              path="/analisis-financiero"
+              element={view((d) => (
+                <Financial data={d} />
+              ))}
+            />
+            <Route
+              path="/analisis-operativo"
+              element={view((d) => (
+                <Operational data={d} />
+              ))}
+            />
+            <Route
+              path="/tendencias"
+              element={view((d) => (
+                <>
+                  <EVMChart history={d.history} currency={d.currency} />
+                  <Panel title="Líneas base y comparabilidad">
+                    <p>{d.baseline_note}</p>
+                    <p className="small muted">
+                      La vista periódica utiliza los acumulados anteriores al
+                      inicio. Si no existe un punto de comparación conocido, el
+                      intervalo queda sin datos.
+                    </p>
+                  </Panel>
+                </>
+              ))}
+            />
+            <Route
+              path="/fuentes"
+              element={<Sources notify={notify} isAdmin={can("admin")} />}
+            />
+            <Route
+              path="/importaciones"
+              element={
+                can("import") ? (
+                  <Imports notify={notify} />
+                ) : (
+                  <Empty>Tu rol no permite importar datos.</Empty>
+                )
+              }
+            />
+            <Route
+              path="/calidad"
+              element={view((d) => (
+                <Quality data={d} canExport={can("export")} />
+              ))}
+            />
+            <Route
+              path="/integraciones"
+              element={<Integrations notify={notify} isAdmin={can("admin")} />}
+            />
+            <Route
+              path="/informes"
+              element={
+                can("export") ? (
+                  <Reports filters={filters} notify={notify} />
+                ) : (
+                  <Empty>Tu rol no permite exportar informes.</Empty>
+                )
+              }
+            />
+            <Route
+              path="/perfil"
+              element={
+                <ProfilePage user={user} onUpdate={setUser} notify={notify} />
+              }
+            />
+            <Route
+              path="/configuracion"
+              element={
+                <Settings
+                  user={user}
+                  onPreferences={onPreferences}
+                  notify={notify}
+                />
+              }
+            />
+            <Route
+              path="/alertas"
+              element={view((d) => (
+                <Alerts data={d} full />
+              ))}
+            />
+            <Route
+              path="*"
+              element={
+                <Empty>
+                  Página no encontrada. <Link to="/">Volver al inicio</Link>
+                </Empty>
+              }
+            />
+          </Routes>
           <footer className="workspace-footer">
-            <span>
-              Delivery Intelligence <span className="footer-separator">/</span>{" "}
-              PMO Analytics
-            </span>
-            <span>Datos sintéticos reproducibles · EUR · 2026</span>
+            <span>Delivery Intelligence</span>
+            <span>Analítica PMO · v0.2.0</span>
           </footer>
         </main>
       </div>
@@ -840,7 +677,7 @@ export default function App() {
             aria-label="Cerrar aviso"
             onClick={() => setToast("")}
           >
-            <X size={16} />
+            <X size={17} />
           </button>
         </div>
       )}
@@ -912,23 +749,23 @@ export default function App() {
                 kind: "Indicador",
               })),
             ]
-              .filter((item) =>
-                item.label
+              .filter((i) =>
+                i.label
                   .toLocaleLowerCase()
                   .includes(search.toLocaleLowerCase()),
               )
               .slice(0, 12)
-              .map((item, i) => (
+              .map((i, n) => (
                 <button
-                  key={i}
+                  key={n}
                   onClick={() => {
-                    navigate(item.path);
+                    navigate(i.path);
                     setSearchOpen(false);
                     setSearch("");
                   }}
                 >
-                  <span>{item.label}</span>
-                  <small>{item.kind}</small>
+                  <span>{i.label}</span>
+                  <small>{i.kind}</small>
                 </button>
               ))}
           </div>

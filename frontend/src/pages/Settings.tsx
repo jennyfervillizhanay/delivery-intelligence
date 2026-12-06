@@ -1,11 +1,10 @@
-import { Trash2 } from "lucide-react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Monitor, Moon, Sun } from "lucide-react";
+import { Monitor, Moon, Sun, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { z } from "zod";
 import { api } from "../api";
-import { Modal, Panel } from "../components/ui";
+import { Empty, Modal, Panel } from "../components/ui";
 import type { Preferences, User } from "../types";
 export function Settings({
   user,
@@ -16,6 +15,7 @@ export function Settings({
   onPreferences: (p: Preferences) => Promise<void>;
   notify: (s: string) => void;
 }) {
+  const [section, setSection] = useState("General");
   const info = useQuery({
     queryKey: ["system"],
     queryFn: () =>
@@ -34,171 +34,307 @@ export function Settings({
     saved_views: [],
     ...user.preferences,
   };
+  const categories = [
+    "General",
+    "Apariencia",
+    "Idioma y región",
+    "Notificaciones",
+    "Configuración analítica",
+    "Vistas guardadas",
+    "Cuenta y seguridad",
+    ...(user.permissions.includes("admin") ? ["Administración"] : []),
+    "Información del sistema",
+  ];
+  const save = async (p: Preferences) => {
+    try {
+      await onPreferences(p);
+      notify("Preferencias guardadas");
+    } catch (e) {
+      notify((e as Error).message);
+    }
+  };
   return (
-    <div className="settings-layout">
-      <Panel title="Apariencia">
-        <p className="muted">
-          La identidad Editorial mantiene su geometría y sus colores en ambos
-          temas.
-        </p>
-        <div className="theme-options">
-          {(
-            [
-              ["light", "Claro", Sun],
-              ["dark", "Oscuro", Moon],
-              ["system", "Sistema", Monitor],
-            ] as const
-          ).map(([value, label, Icon]) => (
-            <button
-              key={value}
-              className={
-                "theme-option " + (prefs.theme === value ? "selected" : "")
-              }
-              aria-pressed={prefs.theme === value}
-              onClick={() =>
-                onPreferences({ ...prefs, theme: value }).catch((e) =>
-                  notify(e.message),
-                )
-              }
-            >
-              <Icon size={24} />
-              {label}
-            </button>
-          ))}
-        </div>
-        <label className="checkbox-row">
-          <input
-            type="checkbox"
-            checked={prefs.collapsed}
-            onChange={(e) =>
-              onPreferences({ ...prefs, collapsed: e.target.checked })
-            }
-          />
-          Navegación contraída
-        </label>
-      </Panel>
-      <Panel title="Idioma y región">
-        <dl className="definition">
-          <dt>Idioma</dt>
-          <dd>Español · España</dd>
-          <dt>Moneda</dt>
-          <dd>EUR · otras monedas disponibles desde los filtros</dd>
-          <dt>Zona horaria</dt>
-          <dd>Europe/Madrid</dd>
-          <dt>Fecha y hora</dt>
-          <dd>DD/MM/AAAA · 24 horas</dd>
-        </dl>
-      </Panel>
-      <Panel title="Vistas guardadas">
-        {!prefs.saved_views.length ? (
-          <p className="muted">
-            Aún no has guardado ninguna vista. Utiliza el marcador junto a los
-            filtros analíticos.
-          </p>
-        ) : (
-          prefs.saved_views.map((view, index) => (
-            <div className="quality-row" key={index}>
-              <span>{view.name}</span>
-              <button
-                className="icon-button"
-                aria-label={"Eliminar vista " + view.name}
-                onClick={async () => {
-                  try {
-                    await onPreferences({
-                      ...prefs,
-                      saved_views: prefs.saved_views.filter(
-                        (_, i) => i !== index,
-                      ),
-                    });
-                    notify("Vista eliminada");
-                  } catch (e) {
-                    notify((e as Error).message);
-                  }
-                }}
-              >
-                <Trash2 size={16} />
-              </button>
-            </div>
-          ))
+    <div className="settings-shell">
+      <nav className="settings-nav" aria-label="Categorías de configuración">
+        {categories.map((c) => (
+          <button
+            key={c}
+            aria-current={section === c ? "page" : undefined}
+            onClick={() => setSection(c)}
+          >
+            {c}
+          </button>
+        ))}
+      </nav>
+      <div className="settings-content">
+        {section === "General" && (
+          <Panel title="Tu espacio de trabajo">
+            <dl className="definition">
+              <dt>Nombre visible</dt>
+              <dd>{user.name}</dd>
+              <dt>Rol</dt>
+              <dd>{user.role}</dd>
+              <dt>Departamento</dt>
+              <dd>{user.department}</dd>
+            </dl>
+            <p>
+              Gestiona la apariencia, los avisos y los criterios analíticos
+              desde las categorías de esta página.
+            </p>
+            <Link className="button" to="/perfil">
+              Editar mi perfil
+            </Link>
+          </Panel>
         )}
-      </Panel>
-      <Panel title="Cuenta y seguridad">
-        <p>
-          Las sesiones caducan a las ocho horas. La contraseña se almacena
-          mediante Argon2id.
-        </p>
-        <Link className="button" to="/perfil">
-          Gestionar mi perfil
-        </Link>
-      </Panel>
-      <Panel title="Umbrales analíticos personales">
-        <p className="muted">
-          Las alertas se activan cuando el índice queda por debajo de tu umbral.
-        </p>
-        <form
-          className="form-stack"
-          onSubmit={async (e) => {
-            e.preventDefault();
-            const f = new FormData(e.currentTarget);
-            try {
-              await onPreferences({
-                ...prefs,
-                cpi_threshold: Number(f.get("cpi")),
-                spi_threshold: Number(f.get("spi")),
-              });
-              notify("Umbrales guardados");
-            } catch (e) {
-              notify((e as Error).message);
-            }
-          }}
-        >
-          <label>
-            Umbral CPI
-            <input
-              name="cpi"
-              type="number"
-              min="0.1"
-              max="2"
-              step="0.01"
-              required
-              defaultValue={prefs.cpi_threshold ?? 0.95}
-            />
-          </label>
-          <label>
-            Umbral SPI
-            <input
-              name="spi"
-              type="number"
-              min="0.1"
-              max="2"
-              step="0.01"
-              required
-              defaultValue={prefs.spi_threshold ?? 0.95}
-            />
-          </label>
-          <button className="button primary">Guardar umbrales</button>
-        </form>
-      </Panel>
-      <Panel title="Información del sistema">
-        <dl className="definition">
-          <dt>Versión</dt>
-          <dd>{info.data?.version}</dd>
-          <dt>Persistencia</dt>
-          <dd>{info.data?.database}</dd>
-          <dt>Motor analítico</dt>
-          <dd>{info.data?.calculation}</dd>
-          <dt>Registros</dt>
-          <dd>
-            {info.data?.projects} proyectos · {info.data?.snapshots} snapshots ·{" "}
-            {info.data?.activities} entregables
-          </dd>
-        </dl>
-        <p className="small muted">
-          Entorno local de demostración. Las integraciones requieren
-          configuración de servidor.
-        </p>
-      </Panel>
-      {user.permissions.includes("admin") && <AdminUsers notify={notify} />}
+        {section === "Apariencia" && (
+          <Panel title="Apariencia">
+            <div className="theme-options">
+              {(
+                [
+                  ["light", "Claro", Sun],
+                  ["dark", "Oscuro", Moon],
+                  ["system", "Sistema", Monitor],
+                ] as const
+              ).map(([value, label, Icon]) => (
+                <button
+                  key={value}
+                  className={
+                    "theme-option " + (prefs.theme === value ? "selected" : "")
+                  }
+                  aria-pressed={prefs.theme === value}
+                  onClick={() => save({ ...prefs, theme: value })}
+                >
+                  <Icon size={24} />
+                  {label}
+                </button>
+              ))}
+            </div>
+            <label className="checkbox-row">
+              <input
+                type="checkbox"
+                checked={prefs.collapsed}
+                onChange={(e) =>
+                  save({ ...prefs, collapsed: e.target.checked })
+                }
+              />
+              Navegación contraída
+            </label>
+          </Panel>
+        )}
+        {section === "Idioma y región" && (
+          <Panel title="Idioma y región">
+            <p className="small muted">
+              Información de solo lectura de esta instalación.
+            </p>
+            <dl className="definition">
+              <dt>Idioma</dt>
+              <dd>Español de España</dd>
+              <dt>Moneda predeterminada</dt>
+              <dd>EUR</dd>
+              <dt>Zona horaria</dt>
+              <dd>Europe/Madrid</dd>
+              <dt>Formato de fecha</dt>
+              <dd>DD/MM/AAAA</dd>
+              <dt>Formato horario</dt>
+              <dd>24 horas</dd>
+            </dl>
+            <p className="small muted">
+              El selector nativo de fechas utiliza la configuración regional del
+              navegador. Los importes, fechas y exportaciones aplican los
+              formatos de la plataforma.
+            </p>
+          </Panel>
+        )}
+        {section === "Notificaciones" && (
+          <Panel title="Avisos de alertas">
+            <label className="checkbox-row">
+              <input
+                type="checkbox"
+                checked={prefs.alert_notifications !== false}
+                onChange={(e) =>
+                  save({ ...prefs, alert_notifications: e.target.checked })
+                }
+              />
+              Mostrar el indicador de alertas pendientes en la cabecera
+            </label>
+            <p className="muted">
+              Las alertas permanecen disponibles en su pantalla aunque ocultes
+              el aviso de la campana.
+            </p>
+            <Link className="button" to="/alertas">
+              Consultar alertas
+            </Link>
+          </Panel>
+        )}
+        {section === "Configuración analítica" && (
+          <Panel title="Umbrales analíticos personales">
+            <p>
+              Una alerta se activa cuando el índice queda por debajo de tu
+              umbral.
+            </p>
+            <form
+              className="form-stack"
+              onSubmit={async (e) => {
+                e.preventDefault();
+                const f = new FormData(e.currentTarget);
+                await save({
+                  ...prefs,
+                  cpi_threshold: Number(f.get("cpi")),
+                  spi_threshold: Number(f.get("spi")),
+                });
+              }}
+            >
+              <div className="two-columns">
+                <label>
+                  Umbral CPI
+                  <input
+                    name="cpi"
+                    type="number"
+                    min="0.1"
+                    max="2"
+                    step="0.01"
+                    required
+                    defaultValue={prefs.cpi_threshold ?? 0.95}
+                  />
+                </label>
+                <label>
+                  Umbral SPI
+                  <input
+                    name="spi"
+                    type="number"
+                    min="0.1"
+                    max="2"
+                    step="0.01"
+                    required
+                    defaultValue={prefs.spi_threshold ?? 0.95}
+                  />
+                </label>
+              </div>
+              <button className="button primary">Guardar umbrales</button>
+            </form>
+          </Panel>
+        )}
+        {section === "Vistas guardadas" && (
+          <Panel title="Vistas guardadas">
+            {!prefs.saved_views.length ? (
+              <Empty>Aún no has guardado ninguna vista.</Empty>
+            ) : (
+              prefs.saved_views.map((v, index) => (
+                <div className="saved-view-row" key={index}>
+                  <div>
+                    <h3>{v.name}</h3>
+                    <p className="small muted">
+                      {v.filters.start} — {v.filters.end} ·{" "}
+                      {v.filters.department || "Todos los departamentos"}
+                    </p>
+                  </div>
+                  <button
+                    className="icon-button"
+                    aria-label={"Eliminar vista " + v.name}
+                    onClick={() =>
+                      save({
+                        ...prefs,
+                        saved_views: prefs.saved_views.filter(
+                          (_, i) => i !== index,
+                        ),
+                      })
+                    }
+                  >
+                    <Trash2 size={18} />
+                  </button>
+                </div>
+              ))
+            )}
+          </Panel>
+        )}
+        {section === "Cuenta y seguridad" && (
+          <Panel title="Cuenta y seguridad">
+            <p>
+              Consulta tus datos, gestiona tu fotografía y cambia la contraseña
+              desde Mi perfil.
+            </p>
+            <p className="small muted">
+              Las sesiones caducan a las ocho horas. Los cambios de contraseña
+              cierran las demás sesiones.
+            </p>
+            <Link className="button" to="/perfil">
+              Gestionar mi cuenta
+            </Link>
+          </Panel>
+        )}
+        {section === "Administración" && user.permissions.includes("admin") && (
+          <>
+            <AdminUsers notify={notify} />
+            <Panel title="Permisos por rol">
+              <div
+                className="table-scroll"
+                tabIndex={0}
+                role="region"
+                aria-label="Tabla de datos desplazable"
+              >
+                <table>
+                  <thead>
+                    <tr>
+                      <th>Rol</th>
+                      <th>Lectura</th>
+                      <th>Importación</th>
+                      <th>Exportación</th>
+                      <th>Administración</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {[
+                      ["Administrador", true, true, true],
+                      ["Responsable de PMO", true, true, false],
+                      ["Analista", true, true, false],
+                      ["Responsable financiero", false, true, false],
+                      ["Usuario de consulta", false, false, false],
+                    ].map(([role, imp, exp, adm]) => (
+                      <tr key={String(role)}>
+                        <td>{role}</td>
+                        <td>Sí</td>
+                        <td>{imp ? "Sí" : "No"}</td>
+                        <td>{exp ? "Sí" : "No"}</td>
+                        <td>{adm ? "Sí" : "No"}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+              <p className="small muted">
+                Matriz de solo lectura aplicada por el servidor. El perfil
+                personal no permite cambiar el propio rol.
+              </p>
+            </Panel>
+          </>
+        )}
+        {section === "Información del sistema" && (
+          <Panel title="Información del sistema">
+            {info.error ? (
+              <p role="alert" className="error">
+                {info.error.message}
+              </p>
+            ) : info.isLoading ? (
+              <Empty>Cargando información…</Empty>
+            ) : (
+              <dl className="definition">
+                <dt>Versión</dt>
+                <dd>{info.data?.version}</dd>
+                <dt>Persistencia</dt>
+                <dd>{info.data?.database}</dd>
+                <dt>Motor de cálculo</dt>
+                <dd>{info.data?.calculation}</dd>
+                <dt>Proyectos</dt>
+                <dd>{info.data?.projects}</dd>
+                <dt>Snapshots</dt>
+                <dd>{info.data?.snapshots}</dd>
+                <dt>Entregables</dt>
+                <dd>{info.data?.activities}</dd>
+              </dl>
+            )}
+          </Panel>
+        )}
+      </div>
     </div>
   );
 }
@@ -219,7 +355,12 @@ function AdminUsers({ notify }: { notify: (s: string) => void }) {
         </button>
       }
     >
-      <div className="table-scroll">
+      <div
+        className="table-scroll"
+        tabIndex={0}
+        role="region"
+        aria-label="Tabla de datos desplazable"
+      >
         <table>
           <thead>
             <tr>

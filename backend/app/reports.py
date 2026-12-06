@@ -396,9 +396,9 @@ def pdf_report(data):
             )
         )
     for key, label, shade in (
-        ("pv", "PV: planificado", "#52675D"),
+        ("pv", "PV: planificado", "#8B9198"),
         ("ev", "EV: ganado", "#B46D5B"),
-        ("ac", "AC: real", "#8B9198"),
+        ("ac", "AC: real", "#92714C"),
     ):
         points = []
         for i, point in enumerate(history):

@@ -1,24 +1,25 @@
-import { Link } from "react-router-dom";
+import { useQueryClient } from "@tanstack/react-query";
 import {
-  Layers,
-  CalendarDays,
-  Target,
-  Coins,
-  TriangleAlert,
-  Check,
   ArrowUpRight,
+  CalendarDays,
+  Check,
+  Coins,
+  Layers,
+  Target,
+  TriangleAlert,
 } from "lucide-react";
-import type { Dashboard, Metrics, Filters } from "../types";
-import { money, number, api } from "../api";
-import { Panel, InfoTip, Empty } from "./ui";
+import { useState } from "react";
+import { Link } from "react-router-dom";
+import { api, money, number } from "../api";
+import type { Dashboard, Filters, Metrics } from "../types";
 import {
-  EVMChart,
-  PortfolioChart,
   DeviationChart,
+  EVMChart,
   OperationalChart,
+  PortfolioChart,
 } from "./charts";
 import ProjectTable from "./ProjectTable";
-import { useQueryClient } from "@tanstack/react-query";
+import { Empty, InfoTip, Panel } from "./ui";
 export function Kpis({ data }: { data: Dashboard }) {
   const s = data.summary;
   return (
@@ -52,7 +53,7 @@ export function Kpis({ data }: { data: Dashboard }) {
           tone: "green",
         },
         {
-          label: "Desviación de costes",
+          label: "Eficiencia de costes",
           value:
             s.cost_variance_pct == null
               ? "No disponible"
@@ -73,8 +74,24 @@ export function Kpis({ data }: { data: Dashboard }) {
               {k.label}
               <InfoTip text={k.formula} />
             </div>
-            <strong>{k.value}</strong>
+            <strong
+              className={k.value === "No disponible" ? "unavailable" : ""}
+            >
+              {k.value}
+            </strong>
             <p>{k.note}</p>
+            <Sparkline
+              values={data.history.map((h) =>
+                k.label === "CPI"
+                  ? h.cpi
+                  : k.label === "SPI"
+                    ? h.spi
+                    : k.label === "Entregas a tiempo"
+                      ? h.otd
+                      : h.cost_variance_pct,
+              )}
+              label={k.label}
+            />
           </div>
         </div>
       ))}
@@ -128,6 +145,7 @@ export function Alerts({
   full?: boolean;
 }) {
   const client = useQueryClient();
+  const [error, setError] = useState("");
   const rows = full
     ? data.alerts
     : data.alerts.filter((a) => !a.acknowledged).slice(0, 2);
@@ -142,6 +160,11 @@ export function Alerts({
         )
       }
     >
+      {error && (
+        <p className="error" role="alert">
+          {error}
+        </p>
+      )}
       {!rows.length ? (
         <Empty>
           <Check size={20} /> No hay alertas pendientes en esta selección.
@@ -166,11 +189,15 @@ export function Alerts({
                 title="Reconocer alerta"
                 disabled={a.acknowledged}
                 onClick={async () => {
-                  await api("/alerts/acknowledge", {
-                    method: "POST",
-                    body: JSON.stringify({ key: a.key }),
-                  });
-                  client.invalidateQueries({ queryKey: ["dashboard"] });
+                  try {
+                    await api("/alerts/acknowledge", {
+                      method: "POST",
+                      body: JSON.stringify({ key: a.key }),
+                    });
+                    client.invalidateQueries({ queryKey: ["dashboard"] });
+                  } catch (e) {
+                    setError((e as Error).message);
+                  }
                 }}
               >
                 <Check size={17} />
@@ -183,39 +210,93 @@ export function Alerts({
   );
 }
 export function QualitySummary({ data }: { data: Dashboard }) {
-  const q = data.quality;
+  const q = data.quality,
+    a = q.available;
   return (
     <Panel
       title="Calidad de datos"
       action={
         <Link to="/calidad" className="text-link">
-          Ver detalle <ArrowUpRight size={15} />
+          Revisar calidad
         </Link>
       }
     >
       <div className="quality-head">
-        <strong>{q.rate == null ? "—" : number(q.rate, 1) + " %"}</strong>
-        <span>Filas válidas en importaciones</span>
+        <strong>
+          {a.rate == null ? "Sin datos" : number(a.rate, 1) + " %"}
+        </strong>
+        <span>Registros analíticos evaluados</span>
       </div>
       <div className="quality-track">
-        <i style={{ width: (q.rate ?? 0) + "%" }} />
+        <i style={{ width: (a.rate ?? 0) + "%" }} />
       </div>
       <div className="quality-row">
-        <span>Válidas</span>
-        <b>{q.valid}</b>
+        <span>Válidos / evaluados</span>
+        <b>
+          {a.valid} / {a.total}
+        </b>
       </div>
       <div className="quality-row">
-        <span>Rechazadas</span>
-        <b>{q.rejected}</b>
+        <span>Incidencias analíticas</span>
+        <b>{a.rejected}</b>
+      </div>
+      <div className="import-quality-note">
+        <strong>Importaciones</strong>
+        <span>
+          {q.rate == null ? "Sin datos" : number(q.rate, 1) + " % válidas"} ·{" "}
+          {q.total} filas evaluadas
+        </span>
+        <span>
+          {q.rejected} rechazadas, incluidas {q.duplicates} duplicadas
+        </span>
       </div>
       <p className="small muted">
-        {q.total
-          ? "Denominador: " + q.total + " filas."
-          : "Sin importaciones evaluadas."}{" "}
-        {q.synthetic_snapshots} snapshots sintéticos disponibles; no se incluyen
-        en esta tasa.
+        Ámbitos independientes. Una importación rechazada no reduce por sí sola
+        la calidad del conjunto disponible.
       </p>
     </Panel>
+  );
+}
+function Sparkline({
+  values,
+  label,
+}: {
+  values: (number | null)[];
+  label: string;
+}) {
+  const known = values
+    .map((v, i) => ({ v, i }))
+    .filter((p): p is { v: number; i: number } => p.v !== null);
+  if (known.length < 2) return null;
+  const top = Math.max(1, ...known.map((p) => p.v));
+  const bottom = Math.min(0, ...known.map((p) => p.v));
+  const points = known
+    .map(
+      (p) =>
+        `${(p.i * 90) / Math.max(1, values.length - 1)},${26 - ((p.v - bottom) / (top - bottom || 1)) * 23}`,
+    )
+    .join(" ");
+  return (
+    <svg
+      className="sparkline"
+      viewBox="0 0 94 30"
+      role="img"
+      aria-label={
+        "Serie histórica de " +
+        label +
+        "; escala desde " +
+        number(bottom) +
+        " hasta " +
+        number(top)
+      }
+    >
+      <polyline
+        points={points}
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.7"
+      />
+    </svg>
   );
 }
 export function Executive({
@@ -225,6 +306,12 @@ export function Executive({
   data: Dashboard;
   setFilters: (fn: (old: Filters) => Filters) => void;
 }) {
+  if (!data.projects.length)
+    return (
+      <Empty>
+        Sin datos para esta selección y fecha de corte. Revisa los filtros.
+      </Empty>
+    );
   return (
     <>
       <Kpis data={data} />
@@ -252,10 +339,17 @@ export function Executive({
         <Budget summary={data.summary} currency={data.currency} />
         <Alerts data={data} />
       </div>
+      <DeviationChart projects={data.projects} currency={data.currency} />
     </>
   );
 }
 export function Financial({ data }: { data: Dashboard }) {
+  if (!data.projects.length)
+    return (
+      <Empty>
+        Sin datos para esta selección y fecha de corte. Revisa los filtros.
+      </Empty>
+    );
   return (
     <>
       <Kpis data={data} />
@@ -297,6 +391,12 @@ export function Financial({ data }: { data: Dashboard }) {
   );
 }
 export function Operational({ data }: { data: Dashboard }) {
+  if (!data.projects.length)
+    return (
+      <Empty>
+        Sin datos para esta selección y fecha de corte. Revisa los filtros.
+      </Empty>
+    );
   return (
     <>
       <div className="estimates">

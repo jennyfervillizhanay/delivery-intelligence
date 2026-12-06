@@ -144,7 +144,12 @@ export function Indicators({ data }: { data: Dashboard }) {
             <dd>Tras cada importación confirmada.</dd>
           </dl>
           <h3>Registros subyacentes</h3>
-          <div className="table-scroll">
+          <div
+            className="table-scroll"
+            tabIndex={0}
+            role="region"
+            aria-label="Tabla de datos desplazable"
+          >
             <table>
               <thead>
                 <tr>

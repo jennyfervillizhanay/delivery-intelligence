@@ -32,7 +32,8 @@ services:
     restart: unless-stopped
   web:
     build:
-      context: ./frontend
+      context: .
+      dockerfile: frontend/Dockerfile
     ports: ['127.0.0.1:5192:8080']
     depends_on:
       api: {condition: service_healthy}

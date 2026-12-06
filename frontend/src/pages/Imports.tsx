@@ -1,7 +1,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { CheckCircle2, Upload } from "lucide-react";
 import { useState } from "react";
-import { api, number } from "../api";
+import { api, download, number } from "../api";
 import { Empty, Panel } from "../components/ui";
 interface ImportSummary {
   id: string;
@@ -20,6 +20,8 @@ interface Inspection {
   size: number;
 }
 interface Validation {
+  warnings: number;
+  warning_rows: { row: string; messages: string[] }[];
   id: string;
   valid: number;
   rejected: number;
@@ -88,7 +90,21 @@ export function Imports({ notify }: { notify: (s: string) => void }) {
   };
   return (
     <>
-      <Panel title="Asistente de importación">
+      <Panel
+        title="Asistente de importación"
+        action={
+          <button
+            className="button"
+            onClick={() =>
+              download("/imports/template", "ejemplo-snapshots.csv").catch(
+                (e) => notify(e.message),
+              )
+            }
+          >
+            Descargar ejemplo válido
+          </button>
+        }
+      >
         <div className="steps">
           {[
             "Archivo",
@@ -159,7 +175,12 @@ export function Imports({ notify }: { notify: (s: string) => void }) {
                 </label>
               ))}
             </div>
-            <div className="table-scroll">
+            <div
+              className="table-scroll"
+              tabIndex={0}
+              role="region"
+              aria-label="Tabla de datos desplazable"
+            >
               <table>
                 <thead>
                   <tr>
@@ -203,8 +224,25 @@ export function Imports({ notify }: { notify: (s: string) => void }) {
                 <strong>{validation.rejected}</strong>Filas rechazadas
               </div>
             </div>
+            {validation.warnings > 0 && (
+              <div className="warning-note" role="status">
+                <strong>
+                  {validation.warnings} advertencias no bloqueantes
+                </strong>
+                {validation.warning_rows.map((r) => (
+                  <p key={r.row}>
+                    {r.row}: {r.messages.join(" ")}
+                  </p>
+                ))}
+              </div>
+            )}
             {validation.issues.length > 0 && (
-              <div className="table-scroll">
+              <div
+                className="table-scroll"
+                tabIndex={0}
+                role="region"
+                aria-label="Tabla de datos desplazable"
+              >
                 <table>
                   <thead>
                     <tr>
@@ -272,7 +310,12 @@ export function Imports({ notify }: { notify: (s: string) => void }) {
             la carpeta examples.
           </Empty>
         ) : (
-          <div className="table-scroll">
+          <div
+            className="table-scroll"
+            tabIndex={0}
+            role="region"
+            aria-label="Tabla de datos desplazable"
+          >
             <table>
               <thead>
                 <tr>

@@ -1,24 +1,24 @@
 import { useState } from "react";
 import {
-  AreaChart,
   Area,
+  AreaChart,
+  Bar,
+  BarChart,
+  CartesianGrid,
+  Cell,
+  Legend,
+  Pie,
+  PieChart,
+  ResponsiveContainer,
+  Tooltip,
   XAxis,
   YAxis,
-  CartesianGrid,
-  Tooltip,
-  ResponsiveContainer,
-  PieChart,
-  Pie,
-  Cell,
-  BarChart,
-  Bar,
-  Legend,
 } from "recharts";
+import { dateLabel, money, number } from "../api";
 import type { History, Project } from "../types";
-import { money, number, dateLabel } from "../api";
-import { Panel, Empty } from "./ui";
+import { Empty, Panel } from "./ui";
 const chartColors = [
-  "var(--green)",
+  "var(--mineral)",
   "var(--champagne)",
   "var(--copper)",
   "var(--mineral)",
@@ -36,14 +36,11 @@ export function EVMChart({
   const points =
     mode === "Acumulado"
       ? history
-      : history.map((p, i) => ({
+      : history.map((p) => ({
           ...p,
-          ...Object.fromEntries(
-            ["pv", "ev", "ac"].map((k) => [
-              k,
-              p[k as "pv"] - (history[i - 1]?.[k as "pv"] || 0),
-            ]),
-          ),
+          pv: p.period_pv,
+          ev: p.period_ev,
+          ac: p.period_ac,
         }));
   return (
     <Panel
@@ -67,6 +64,18 @@ export function EVMChart({
         <Empty>No hay snapshots en el periodo seleccionado.</Empty>
       ) : (
         <>
+          <p className="chart-unit">
+            Importes en {currency} ·{" "}
+            {mode === "Mensual"
+              ? "Diferencias entre cortes"
+              : "Valores acumulados"}
+          </p>
+          {mode === "Mensual" && history.some((p) => !p.period_complete) && (
+            <p className="small muted">
+              Sin comparación anterior en algunos cortes: los valores
+              desconocidos no se sustituyen por cero.
+            </p>
+          )}
           <div className="chart-wrap">
             <ResponsiveContainer width="100%" height="100%">
               <AreaChart
@@ -86,14 +95,18 @@ export function EVMChart({
                       <stop
                         offset="0%"
                         stopColor={
-                          [chartColors[0], chartColors[2], chartColors[3]][i]
+                          [chartColors[0], chartColors[2], "var(--series-ac)"][
+                            i
+                          ]
                         }
                         stopOpacity={0.2}
                       />
                       <stop
                         offset="100%"
                         stopColor={
-                          [chartColors[0], chartColors[2], chartColors[3]][i]
+                          [chartColors[0], chartColors[2], "var(--series-ac)"][
+                            i
+                          ]
                         }
                         stopOpacity={0}
                       />
@@ -110,7 +123,7 @@ export function EVMChart({
                   }
                   tickLine={false}
                   axisLine={false}
-                  tick={{ fill: "var(--muted)", fontSize: 12 }}
+                  tick={{ fill: "var(--muted)", fontSize: 13 }}
                   minTickGap={20}
                 />
                 <YAxis
@@ -122,7 +135,7 @@ export function EVMChart({
                   width={58}
                   axisLine={false}
                   tickLine={false}
-                  tick={{ fill: "var(--muted)", fontSize: 12 }}
+                  tick={{ fill: "var(--muted)", fontSize: 13 }}
                 />
                 <Tooltip
                   contentStyle={{
@@ -147,7 +160,9 @@ export function EVMChart({
                         dataKey={key}
                         name={name}
                         stroke={
-                          [chartColors[0], chartColors[2], chartColors[3]][i]
+                          [chartColors[0], chartColors[2], "var(--series-ac)"][
+                            i
+                          ]
                         }
                         fill={"url(#area-" + key + ")"}
                         strokeWidth={2.2}
@@ -180,7 +195,7 @@ export function EVMChart({
                     background: [
                       chartColors[0],
                       chartColors[2],
-                      chartColors[3],
+                      "var(--series-ac)",
                     ][i],
                   }}
                 />
@@ -189,8 +204,13 @@ export function EVMChart({
             ))}
           </div>
           <details className="data-alternative">
-            <summary>Consultar datos del gráfico</summary>
-            <div className="table-scroll">
+            <summary>Consultar datos y valores exactos</summary>
+            <div
+              className="table-scroll"
+              tabIndex={0}
+              role="region"
+              aria-label="Tabla de datos desplazable"
+            >
               <table>
                 <thead>
                   <tr>
@@ -297,7 +317,7 @@ export function DeviationChart({
             <XAxis
               type="number"
               tickFormatter={(v) => number(v / 1000, 0) + " k"}
-              tick={{ fill: "var(--muted)", fontSize: 12 }}
+              tick={{ fill: "var(--muted)", fontSize: 13 }}
             />
             <YAxis
               type="category"
@@ -305,7 +325,7 @@ export function DeviationChart({
               width={64}
               axisLine={false}
               tickLine={false}
-              tick={{ fill: "var(--text)", fontSize: 12 }}
+              tick={{ fill: "var(--text)", fontSize: 13 }}
             />
             <Tooltip
               contentStyle={{
@@ -351,9 +371,9 @@ export function OperationalChart({ projects }: { projects: Project[] }) {
             <CartesianGrid vertical={false} stroke="var(--border)" />
             <XAxis
               dataKey="label"
-              tick={{ fill: "var(--muted)", fontSize: 12 }}
+              tick={{ fill: "var(--muted)", fontSize: 13 }}
             />
-            <YAxis tick={{ fill: "var(--muted)", fontSize: 12 }} />
+            <YAxis tick={{ fill: "var(--muted)", fontSize: 13 }} />
             <Tooltip
               contentStyle={{
                 background: "var(--surface)",
@@ -363,12 +383,14 @@ export function OperationalChart({ projects }: { projects: Project[] }) {
             />
             <Legend />
             <Bar
+              isAnimationActive={false}
               name="Completadas"
               dataKey="completed"
               fill="var(--mineral)"
               radius={[3, 3, 0, 0]}
             />
             <Bar
+              isAnimationActive={false}
               name="Puntuales"
               dataKey="ontime"
               fill="var(--green)"
@@ -377,6 +399,38 @@ export function OperationalChart({ projects }: { projects: Project[] }) {
           </BarChart>
         </ResponsiveContainer>
       </div>
+      <details className="data-alternative">
+        <summary>Consultar entregas por proyecto</summary>
+        <div
+          className="table-scroll"
+          tabIndex={0}
+          role="region"
+          aria-label="Entregas por proyecto"
+        >
+          <table>
+            <thead>
+              <tr>
+                <th>Proyecto</th>
+                <th>Completadas</th>
+                <th>Puntuales</th>
+                <th>OTD</th>
+              </tr>
+            </thead>
+            <tbody>
+              {projects.map((p) => (
+                <tr key={p.id}>
+                  <td>{p.name}</td>
+                  <td>{p.completed}</td>
+                  <td>{p.ontime}</td>
+                  <td>
+                    {p.otd == null ? "No disponible" : number(p.otd, 1) + " %"}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </details>
     </Panel>
   );
 }

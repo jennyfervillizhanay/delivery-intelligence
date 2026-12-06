@@ -13,6 +13,8 @@ export function ProfilePage({
   onUpdate: (u: User) => void;
   notify: (s: string) => void;
 }) {
+  const [firstName, setFirstName] = useState(user.first_name || ""),
+    [lastName, setLastName] = useState(user.last_name || "");
   const [name, setName] = useState(user.name);
   const [title, setTitle] = useState(user.title);
   const [current, setCurrent] = useState("");
@@ -26,7 +28,12 @@ export function ProfilePage({
       onUpdate(
         await api<User>("/profile", {
           method: "PATCH",
-          body: JSON.stringify({ name, title }),
+          body: JSON.stringify({
+            name,
+            title,
+            first_name: firstName,
+            last_name: lastName,
+          }),
         }),
       );
       notify("Perfil guardado");
@@ -83,6 +90,24 @@ export function ProfilePage({
           )}
         </div>
         <form onSubmit={save} className="form-stack">
+          <div className="two-columns">
+            <label>
+              Nombre
+              <input
+                value={firstName}
+                maxLength={80}
+                onChange={(e) => setFirstName(e.target.value)}
+              />
+            </label>
+            <label>
+              Apellidos
+              <input
+                value={lastName}
+                maxLength={100}
+                onChange={(e) => setLastName(e.target.value)}
+              />
+            </label>
+          </div>
           <label>
             Nombre visible
             <input

@@ -7,8 +7,15 @@ import { EVMChart } from "../components/charts";
 import { Empty, Panel, Status } from "../components/ui";
 import type { Dashboard, Filters, Project } from "../types";
 import { Indicators } from "./Indicators";
+import { Quality } from "./Quality";
 import { Reports } from "./Reports";
-export function ProjectDetail({ filters }: { filters: Filters }) {
+export function ProjectDetail({
+  filters,
+  canExport = false,
+}: {
+  filters: Filters;
+  canExport?: boolean;
+}) {
   const { id } = useParams();
   const [tab, setTab] = useState("Resumen");
   const query = useQuery({
@@ -35,11 +42,28 @@ export function ProjectDetail({ filters }: { filters: Filters }) {
   });
   const data = query.data;
   const p: Project | undefined = data?.projects[0];
+  if (query.error)
+    return (
+      <div role="alert" className="error">
+        {query.error.message}
+        <button className="button" onClick={() => query.refetch()}>
+          Reintentar
+        </button>
+      </div>
+    );
   if (!data) return <Empty>Cargando ficha analítica…</Empty>;
   if (!p) return <Empty>El proyecto no tiene datos en la selección.</Empty>;
   return (
     <>
-      <Panel title={p.name} action={<Status value={p.status} />}>
+      <Panel
+        title={p.name}
+        action={
+          <>
+            <Status value={p.operational_status} />
+            <Status value={p.health} />
+          </>
+        }
+      >
         <div className="project-meta">
           <span>{p.id}</span>
           <span>{p.department}</span>
@@ -76,7 +100,12 @@ export function ProjectDetail({ filters }: { filters: Filters }) {
         <>
           <Operational data={data} />
           <Panel title="Entregables de origen">
-            <div className="table-scroll">
+            <div
+              className="table-scroll"
+              tabIndex={0}
+              role="region"
+              aria-label="Tabla de datos desplazable"
+            >
               <table>
                 <thead>
                   <tr>
@@ -111,19 +140,13 @@ export function ProjectDetail({ filters }: { filters: Filters }) {
       {tab === "Históricos" && (
         <EVMChart history={data.history} currency={data.currency} />
       )}
-      {tab === "Calidad" && (
-        <Panel title="Trazabilidad">
-          <p>
-            Los snapshots se validan con importes decimales, moneda única y
-            clave de proyecto y fecha. El valor ganado es independiente del
-            coste real.
-          </p>
-          <p className="small muted">{p.source}</p>
-        </Panel>
-      )}
-      {tab === "Informes" && (
-        <Reports filters={{ ...filters, project: p.id }} notify={() => {}} />
-      )}
+      {tab === "Calidad" && <Quality data={data} canExport={canExport} />}
+      {tab === "Informes" &&
+        (canExport ? (
+          <Reports filters={{ ...filters, project: p.id }} notify={() => {}} />
+        ) : (
+          <Empty>Tu rol no permite exportar informes.</Empty>
+        ))}
     </>
   );
 }
