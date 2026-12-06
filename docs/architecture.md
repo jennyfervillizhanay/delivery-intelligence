@@ -21,3 +21,5 @@ Docker Compose crea una red y un volumen exclusivos. La base no publica un puert
 El frontend usa rutas separadas. La tabla y los gráficos ofrecen detalles textuales y acceso a los proyectos. La API publica su contrato OpenAPI en `/api/docs`.
 
 Límites de arquitectura: un proceso API, limitador de acceso en memoria, consultas sin caché analítica distribuida y validación de archivos síncrona acotada. Para varios workers se necesita un limitador compartido. La exportación dimensional es un producto de intercambio; no existe un almacén analítico independiente ni Power BI Service activo.
+
+`quality.py` separa reglas del conjunto analítico y validaciones de lotes; `sources.py` gestiona el registro y actualidad; `report_builder.py` comparte un dataset tipado entre previsualización y formatos. `brand.py` consume el SVG maestro para PDF. La interfaz extrae filtros, acceso, tabla, diálogos y formateadores comunes en módulos específicos; Configuración usa categorías secundarias en una única ruta. No se han añadido dependencias para estos cambios.

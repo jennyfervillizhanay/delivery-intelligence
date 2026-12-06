@@ -1,12 +1,14 @@
 # Pruebas y verificación
 
-Validación local del 5 de diciembre de 2026. Los resultados finales se informan en la entrega; la CI todavía no se ha ejecutado en GitHub.
+Validación local del 06/12/2026, versión 0.2.0. La CI está configurada y no se ha ejecutado en GitHub: el repositorio sigue sin publicar.
 
-Resultados locales comprobados: **27 pruebas Pytest en SQLite y 27 en PostgreSQL aislado, 3 pruebas Vitest, lint y compilación correctos**. **6 pruebas Playwright aprobadas contra la imagen compilada con Nginx**, incluidos ambos temas, cinco resoluciones, accesibilidad automática, vistas guardadas y navegación móvil. `npm audit` y `pip-audit` no detectaron vulnerabilidades conocidas en las dependencias examinadas.
+Resultados: **42 pruebas Pytest en SQLite y 42 en PostgreSQL aislado; 3 pruebas Vitest; Ruff, ESLint, TypeScript y compilación correctos**. La suite de navegador contiene **21 pruebas Playwright** sobre la imagen de producción con Nginx. Comprueba rutas, controles, ambos temas, seis resoluciones y reflujo equivalente a ampliación del 200 %. La última pasada completa aprobó las 21 pruebas sobre la versión compilada; las capturas y ejemplos acompañan la entrega.
 
 ## Backend
 
-Pytest cubre valores EVM conocidos, estimaciones, denominadores cero, ratios agregados, moneda, filtros, fecha de corte, datos sintéticos, autenticación, permisos, CSRF, perfil, preferencias, contraseña, fotografías, limitación de intentos, creación de usuarios, CSV, XLSX, mapeo, duplicados, importación idempotente, fórmulas de exportación, modelo dimensional y rechazo de XML no seguro en archivos XLSX. GitHub se valida con un cliente simulado para excluir pull requests y evitar duplicar incidencias.
+Las pruebas cubren fórmulas EVM y estimaciones conocidas, denominadores cero, ratios sobre sumas, moneda, filtros principales/secundarios y precedencia temporal. La curva periódica consulta el corte anterior aunque esté fuera del rango visible; sin referencia anterior no inventa incrementos. Se comprueba la separación entre importaciones rechazadas y los 432 registros analíticos de la semilla.
+
+También cubren autenticación, permisos, CSRF, perfil, preferencias, contraseña, fotografías, limitación de intentos, administración, archivos CSV/XLSX, mapeo, duplicados, confirmación idempotente, XML no seguro, límite previo al procesamiento y flujo sin Content-Length, historial de fallos, fuentes persistentes, alertas personales, seis tipos de informes, formatos y modelo dimensional.
 
 SQLite se crea en memoria para cada prueba. Para PostgreSQL se exige una base aislada cuyo nombre sea `delivery_test`; el fixture elimina y recrea únicamente sus tablas.
 
@@ -15,16 +17,22 @@ docker compose exec db createdb -U delivery delivery_test
 docker compose run --rm --no-deps api sh -c 'TEST_DATABASE_URL="${DATABASE_URL%/delivery}/delivery_test" pytest -q'
 ```
 
-No uses `DATABASE_URL` de producción como `TEST_DATABASE_URL`. El nombre se comprueba antes de operar. Alembic aplica la migración real al arrancar la API y su estado se consulta con `docker compose exec api alembic current`.
+No uses la base de producción como `TEST_DATABASE_URL`. El nombre se comprueba antes de operar. Alembic se aplica al arrancar: `docker compose exec api alembic current`. Se ha verificado el paso de 001 a 003 sobre la instalación PostgreSQL existente, con copia previa y conservación de 12 proyectos, 144 snapshots y 288 entregables. También se ha probado la migración desde cero en SQLite.
 
-## Frontend
+## Frontend y accesibilidad
 
-Vitest comprueba presentación regional, fechas y distinción entre cero y dato ausente. TypeScript estricto y ESLint validan código. Playwright prueba login, filtros, búsqueda global, ficha, tabla, rutas, modos claro/oscuro persistentes, validación de importación y descarga PDF.
+Vitest comprueba presentación regional, fechas y distinción entre cero y dato ausente. TypeScript estricto y ESLint validan código. Playwright cubre login, filtros, búsqueda global, ficha, tabla, desplazamiento y drawers, fuentes, calidad, informes, vistas guardadas, configuración y navegación móvil. Se comprueban las fuentes realmente cargadas y los estilos calculados de Manrope e IBM Plex Sans, además de importes del drawer frente a la API.
 
-Se capturan resoluciones 1920×1080, 1440×900, 1280×800, 768 y 390 px en ambos temas. Las capturas de escritorio se guardan en `docs/screenshots`; las variantes temporales y trazas se ignoran. Se comprueba ausencia de desbordamiento de la página y errores de ejecución. Las tablas pueden desplazarse horizontalmente dentro de sus contenedores.
+La matriz recorre 16 rutas, incluida una ficha individual, en ambos temas a **1920×1080, 1440×900, 1280×800, 1024×800, 768×1024 y 390×844**, al 100 %. Son 192 combinaciones. Se comprueba ausencia de desbordamiento global, cargas pendientes y errores de ejecución y se toman capturas de la aplicación real. Las tablas amplias se desplazan dentro de su región. Se evalúan reglas axe WCAG 2 A/AA, 2.1 AA y 2.2 AA en todas esas rutas a 1440 y 390 px, en ambos temas.
 
-axe evalúa el dashboard de ambos temas con reglas WCAG 2 A/AA y 2.1 AA. No se declara conformidad WCAG completa. La revisión visual de capturas es distinta de compilación o validación matemática.
+El reflujo equivalente al 200 % se prueba a 720×450 CSS px con factor de dispositivo 2 para una pantalla de 1440×900, en ambas apariencias y las 16 rutas. Es una emulación de espacio y escala efectiva; no acredita el zoom nativo manual de Chrome. Las capturas representativas se guardan en `docs/screenshots`; las variantes, renderizados, hojas de contacto y trazas temporales permanecen en `.local/qa` o `test-results`, excluidos de Git.
 
-## Dependencias y límites
+La inspección de capturas es una comprobación distinta de compilar o ejecutar axe. No se declara conformidad WCAG completa: no se dispone de una sesión accesible de lector de pantalla ni se ha probado cada combinación de tecnología de asistencia. La captura nativa de Chrome no estuvo disponible por un error de ScreenCaptureKit; se ha usado Chromium real mediante Playwright.
 
-`npm audit` y `pip-audit` revisan vulnerabilidades conocidas. Una auditoría limpia solo refleja el catálogo consultado. Hay advertencias de deprecación de dependencias de testing y telemetría que no son fallos funcionales. No se han realizado pruebas de carga, pentest externo, restauración en otra máquina ni verificación nativa de Excel.
+## Consistencia de informes y dependencias
+
+Se contrastaron API, previsualización, CSV, PDF y XLSX en tres selecciones: portafolio, un proyecto y periodo con departamento, fuente y límite de CPI. Coincidieron 129 valores monetarios. Los tests comprueban también todas las columnas del informe financiero entre previsualización y Excel. Las páginas PDF y las hojas Excel se renderizan; se revisan tipos, fórmulas, fechas, gráficos y formatos. No se acredita Excel nativo ni Power BI Desktop.
+
+`npm audit --omit=dev` y `pip-audit` sobre el lock de Python no detectaron vulnerabilidades conocidas en los paquetes examinados el 06/12/2026. Esto refleja el catálogo consultado; no equivale a pentest ni garantiza ausencia de vulnerabilidades. Persisten advertencias de deprecación de herramientas de pruebas/telemetría y anotaciones de Zod eliminadas por Rollup; no impiden la compilación.
+
+No se han realizado pruebas de carga, pentest externo, restauración en otra máquina ni operación distribuida. La copia previa se conserva privada y no se ha publicado ningún secreto, dump ni traza.

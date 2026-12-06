@@ -18,7 +18,7 @@ Versión de cálculo `evm-1`. Los importes están en la moneda original del proy
 | Lead time | Mediana(finalización − creación) | Días naturales / completadas en periodo | Se conserva distribución de días |
 | Cycle time | Mediana(finalización − inicio) | Días naturales / completadas con inicio | Excluye inicio ausente |
 
-Los importes EVM son stocks acumulados a la fecha final. Las entregas, el throughput y los tiempos son flujos del periodo inicio/fin. La línea mensual EVM muestra la diferencia entre snapshots; el primer punto es el acumulado disponible, porque no se presupone un corte previo ausente. La semilla usa una línea base mensual lineal explícita. Los datos de EV son independientes de AC.
+Los importes EVM son stocks acumulados a la fecha final. Las entregas, el throughput y los tiempos son flujos del periodo inicio/fin. La línea mensual EVM muestra la diferencia entre snapshots; se busca también el corte inmediatamente anterior al inicio del periodo visible. Si falta un corte previo no se inventa el incremento: se devuelve no disponible. Solo la semilla declara una base inicial cero explícita. La semilla usa una línea base mensual lineal explícita. Los datos de EV son independientes de AC.
 
 ## Estimaciones
 
@@ -35,4 +35,12 @@ La API devuelve los tres métodos de EAC; la interfaz destaca el de CPI constant
 
 Ejemplo verificable: BAC=1.000, PV=500, EV=400 y AC=450 dan CV=−50, SV=−100, CPI=0,8889, SPI=0,8, EAC principal=1.125, ETC=675, VAC=−125 y TCPI=1,0909. La prueba `test_known_evm` verifica también los otros métodos.
 
-Las métricas se recalculan tras importaciones confirmadas. La referencia y el origen se muestran en la ficha. Las alertas comparan CPI y SPI con umbrales personales (0,95 inicial); cada corte se reconoce una sola vez por indicador/proyecto. No existe predicción automática.
+Las métricas se recalculan tras importaciones confirmadas. La referencia y el origen se muestran en la ficha. Las alertas comparan CPI y SPI con umbrales personales (0,95 inicial); cada usuario reconoce cada corte una sola vez por indicador/proyecto; los reconocimientos de otros usuarios son independientes. No existe predicción automática.
+
+## Interpretación del escenario
+
+La tarjeta Eficiencia de costes muestra `100 × (EV − AC) / EV`, no una desviación del presupuesto aprobado. Un 1,1 % positivo significa coste inferior al valor ganado en esa proporción; no representa ahorro final asegurado. CV conserva el importe exacto. Los valores planificados repetidos del 78 % proceden de la línea base lineal compartida de la semilla. Son una simplificación documentada, no un fallo de agregación ni una línea base empresarial real.
+
+El estado operativo (planificado, en curso o cerrado) y la salud derivada de CPI/SPI son conceptos distintos. Sin denominadores se muestra sin evaluación; el peor índice inferior a 0,9 es crítico, inferior a 1 está en vigilancia. Los umbrales de alertas son preferencias personales, no modifican las fórmulas ni los datos persistidos.
+
+Los filtros de responsable, programa, estado, fuente e índices se resuelven antes de producir tablas, históricos, entregables e informes. La moneda se exige única; no hay conversión. La ficha fija su proyecto para que cabecera, filtros y datos correspondan al mismo alcance.
