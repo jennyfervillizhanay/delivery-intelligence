@@ -7,6 +7,7 @@ from zipfile import ZipFile, ZIP_DEFLATED
 from sqlalchemy import select
 from .models import Project, Snapshot, Activity
 from .reports import safe
+from .analytics_helpers import source_key
 
 
 def dimensional_export(db, selected):
@@ -35,6 +36,9 @@ def dimensional_export(db, selected):
         if ids
         else []
     )
+    if selected["source"]:
+        sources = set(selected["source"].split(","))
+        snapshots = [s for s in snapshots if source_key(s.source) in sources]
     activities = (
         db.scalars(select(Activity).where(Activity.project_id.in_(ids))).all() if ids else []
     )

@@ -198,6 +198,7 @@ def dashboard(
             )
         )
         previous = point
+
     counts = {
         state: sum(p.status == state and p.id in filtered_ids for p in projects)
         for state in ("En curso", "Planificado", "En riesgo", "Con desviación", "Cerrado")
@@ -250,6 +251,17 @@ def dashboard(
         ],
         projects,
     )
+    # Activities are supplied by the demo bootstrap (no activity import endpoint).
+    # A financial import must not relabel those demo deliverables as observed data.
+    demo_activities = (
+        bool(activities)
+        and db.scalar(
+            select(Snapshot.id)
+            .where(Snapshot.project_id.in_(filtered_ids), Snapshot.source == "Semilla sintética 42")
+            .limit(1)
+        )
+        is not None
+    )
     current_date = datetime.now(ZoneInfo("Europe/Madrid")).date().isoformat()
     return dict(
         summary=summary,
@@ -261,7 +273,8 @@ def dashboard(
         reference=max((s.date for s in latest.values()), default=None),
         currency=currency,
         current_date=current_date,
-        simulation=any(s.source == "Semilla sintética 42" for s in latest.values()),
+        simulation=demo_activities or any(s.source == "Semilla sintética 42" for s in snapshots),
+        reference_simulation=any(s.source == "Semilla sintética 42" for s in latest.values()),
         future_reference=any(s.date > current_date for s in latest.values()),
         baseline_note="La semilla 42 utiliza una línea base lineal común del 78 % al cierre (salvo proyectos planificados y cerrados). Es una simplificación del escenario, no una línea base real.",
         filters={

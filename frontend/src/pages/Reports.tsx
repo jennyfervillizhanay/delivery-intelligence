@@ -128,9 +128,9 @@ export function Reports({
                   ["sv", "SV"],
                   ["eac", "EAC"],
                   ["otd", "OTD"],
-                  ["lead_time", "Lead time"],
-                  ["cycle_time", "Cycle time"],
-                  ["throughput", "Throughput"],
+                  ["lead_time", "Tiempo total"],
+                  ["cycle_time", "Tiempo de ciclo"],
+                  ["throughput", "Entregas completadas"],
                 ].map(([value, label]) => (
                   <label key={value}>
                     <input

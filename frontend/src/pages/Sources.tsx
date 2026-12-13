@@ -133,7 +133,8 @@ export function Sources({
             <FileSpreadsheet size={25} />
             <h3>Archivos CSV y Excel</h3>
             <p>
-              Previsualiza, mapea y valida snapshots antes de incorporarlos.
+              Previsualiza, mapea y valida cortes financieros antes de
+              incorporarlos.
             </p>
             <Link className="button" to="/importaciones">
               Abrir importador

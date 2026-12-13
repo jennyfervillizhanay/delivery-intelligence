@@ -79,7 +79,7 @@ export function Imports({ notify }: { notify: (s: string) => void }) {
           { method: "POST" },
         );
         setStep(3);
-        notify(result.inserted + " snapshots insertados");
+        notify(result.inserted + " cortes financieros insertados");
         client.invalidateQueries();
       }
     } catch (e) {
@@ -132,14 +132,16 @@ export function Imports({ notify }: { notify: (s: string) => void }) {
               </strong>
               <span>Hasta 5 MB · 10.000 filas · CSV UTF-8 o XLSX</span>
               <input
+                className="sr-only"
                 aria-label="Seleccionar archivo de importación"
                 type="file"
                 accept=".csv,.xlsx"
                 onChange={(e) => setFile(e.target.files?.[0] || null)}
               />
+              <span className="button">Seleccionar archivo</span>
             </label>
             <p className="small muted">
-              Carga de snapshots financieros. Los proyectos deben existir. Clave
+              Carga de cortes financieros. Los proyectos deben existir. Clave
               única: proyecto + fecha. No se sobrescriben registros.
             </p>
             <button

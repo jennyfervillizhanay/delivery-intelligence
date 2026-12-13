@@ -31,7 +31,16 @@ export function Login({ onLogin }: { onLogin: (u: User) => void }) {
       <div className="login-ambient" />
       <div className="login-form">
         <div className="login-brand">
-          <img src="/brand/symbol.svg" alt="" />
+          <img
+            className="brand-symbol-light"
+            src="/brand/symbol-light.svg"
+            alt=""
+          />
+          <img
+            className="brand-symbol-dark"
+            src="/brand/symbol-dark.svg"
+            alt=""
+          />
           <h1>Delivery Intelligence</h1>
         </div>
         <h2>Accede a tu espacio</h2>

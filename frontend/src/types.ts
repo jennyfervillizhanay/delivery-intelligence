@@ -103,6 +103,7 @@ export interface Issue {
 export interface Dashboard {
   filters: Filters;
   simulation: boolean;
+  reference_simulation: boolean;
   future_reference: boolean;
   current_date: string;
   baseline_note: string;

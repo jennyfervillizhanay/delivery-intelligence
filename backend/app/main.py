@@ -682,7 +682,9 @@ def audit_events(db: DB, user: Admin):
 def integrations(db: DB, user: Reader):
     return {
         "github": {
-            "configured": bool(os.environ.get("GITHUB_TOKEN")),
+            "configured": bool(
+                os.environ.get("GITHUB_TOKEN") and os.environ.get("GITHUB_REPOSITORY")
+            ),
             "repository": os.environ.get("GITHUB_REPOSITORY", ""),
             "issues": db.scalar(select(func.count(ExternalIssue.id))),
             "last_sync": db.scalar(select(func.max(ExternalIssue.synced_at))),

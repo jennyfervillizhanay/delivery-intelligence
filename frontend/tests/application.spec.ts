@@ -8,6 +8,14 @@ const password =
     /^BOOTSTRAP_PASSWORD=(.+)$/m,
   )?.[1] ||
   "";
+// Delivery captures are an explicit, separate step after visual approval.
+async function capture(
+  page: import("@playwright/test").Page,
+  options: Parameters<import("@playwright/test").Page["screenshot"]>[0],
+) {
+  if (process.env.DELIVERY_CAPTURE_SCREENSHOTS === "1")
+    await page.screenshot(options);
+}
 async function login(page: import("@playwright/test").Page) {
   await page.goto("/");
   await expect(
@@ -19,10 +27,10 @@ async function login(page: import("@playwright/test").Page) {
     await page.getByRole("button", { name: "Iniciar sesión" }).click();
   }
   await expect(
-    page.getByRole("heading", { name: "Vista ejecutiva", exact: true }),
+    page.getByRole("heading", { name: "Visión general", exact: true }),
   ).toBeVisible();
   await expect(
-    page.getByText("Rendimiento por proyecto", { exact: true }),
+    page.getByText("Estado del portafolio", { exact: true }),
   ).toBeVisible();
   await page.evaluate(() => document.fonts.ready);
 }
@@ -48,9 +56,7 @@ test("login, filtros, búsqueda y tabla analítica", async ({ page }) => {
   await expect(page.locator("tbody tr")).toHaveCount(1);
   await expect(page.locator("tbody")).toContainText("Nexo");
 });
-test("todas las rutas, sin errores de ejecución y capturas reales", async ({
-  page,
-}) => {
+test("todas las rutas, sin errores de ejecución", async ({ page }) => {
   const errors: string[] = [];
   page.on("pageerror", (e) => errors.push(e.message));
   await login(page);
@@ -78,12 +84,12 @@ test("todas las rutas, sin errores de ejecución y capturas reales", async ({
       page.locator(".empty").filter({ hasText: /Cargando|Preparando/ }),
     ).toHaveCount(0);
     await page.evaluate(() => document.fonts.ready);
-    await page.screenshot({
+    await capture(page, {
       path:
         "../docs/screenshots/" +
         (route === "/" ? "vista-ejecutiva-light" : route.slice(1)) +
         ".png",
-      fullPage: true,
+      fullPage: false,
     });
     await expect
       .poll(() =>
@@ -95,7 +101,7 @@ test("todas las rutas, sin errores de ejecución y capturas reales", async ({
   }
   expect(errors).toEqual([]);
 });
-test("temas persistentes, cinco resoluciones y accesibilidad automática", async ({
+test("temas persistentes, seis resoluciones y accesibilidad automática", async ({
   page,
 }) => {
   await login(page);
@@ -114,10 +120,10 @@ test("temas persistentes, cinco resoluciones y accesibilidad automática", async
     );
     await page.goto("/");
     await expect(
-      page.getByText("Rendimiento por proyecto", { exact: true }),
+      page.getByText("Estado del portafolio", { exact: true }),
     ).toBeVisible();
     for (const [width, height] of [
-      [1920, 1080],
+      [1920, 1200],
       [1440, 900],
       [1280, 800],
       [1024, 800],
@@ -132,9 +138,9 @@ test("temas persistentes, cinco resoluciones y accesibilidad automática", async
           ),
         )
         .toBeTruthy();
-      await page.screenshot({
+      await capture(page, {
         path: "../.local/qa/" + theme + "-" + width + ".png",
-        fullPage: true,
+        fullPage: false,
       });
       await expect
         .poll(() =>
@@ -145,12 +151,12 @@ test("temas persistentes, cinco resoluciones y accesibilidad automática", async
         .toBeTruthy();
     }
     await page.setViewportSize({ width: 1440, height: 900 });
-    await page.screenshot({
+    await capture(page, {
       path:
         "../docs/screenshots/vista-ejecutiva-" +
         (theme === "Oscuro" ? "dark" : "light") +
         ".png",
-      fullPage: true,
+      fullPage: false,
     });
     const a11y = await new AxeBuilder({ page })
       .withTags(["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"])
@@ -239,9 +245,9 @@ test("login en ambos temas y navegación móvil", async ({ page }) => {
     await expect(
       page.getByRole("button", { name: "Iniciar sesión" }),
     ).toBeVisible();
-    await page.screenshot({
+    await capture(page, {
       path: "../docs/screenshots/login-" + colorScheme + ".png",
-      fullPage: true,
+      fullPage: false,
     });
   }
   await login(page);
@@ -265,9 +271,8 @@ test("contratos analíticos, tipografía real y controles prioritarios", async (
     heading: getComputedStyle(document.querySelector("h1")!).fontFamily,
     body: getComputedStyle(document.body).fontFamily,
   }));
-  expect(fonts.loaded.some((f) => f.includes("Manrope"))).toBeTruthy();
   expect(fonts.loaded.some((f) => f.includes("IBM Plex Sans"))).toBeTruthy();
-  expect(fonts.heading).toContain("Manrope");
+  expect(fonts.heading).toContain("IBM Plex Sans");
   expect(fonts.body).toContain("IBM Plex Sans");
   await page.goto("/portafolio");
   await expect(page.locator("tbody tr")).toHaveCount(8);
@@ -372,7 +377,7 @@ const auditRoutes = [
 ];
 for (const theme of ["Claro", "Oscuro"]) {
   for (const [width, height] of [
-    [1920, 1080],
+    [1920, 1200],
     [1440, 900],
     [1280, 800],
     [1024, 800],
@@ -394,6 +399,14 @@ for (const theme of ["Claro", "Oscuro"]) {
       await page.setViewportSize({ width, height });
       const errors: string[] = [];
       page.on("pageerror", (e) => errors.push(e.message));
+      page.on("console", (message) => {
+        if (message.type() === "error")
+          errors.push("Consola: " + message.text());
+      });
+      page.on("response", (response) => {
+        if (response.status() >= 400 && !response.url().endsWith("/auth/me"))
+          errors.push(`Red ${response.status()}: ${response.url()}`);
+      });
       for (const route of auditRoutes) {
         await page.goto(route);
         await expect(page.locator("main h1")).toBeVisible();
@@ -421,9 +434,9 @@ for (const theme of ["Claro", "Oscuro"]) {
             })),
           ).toEqual([]);
         }
-        await page.screenshot({
+        await capture(page, {
           path: `../.local/qa/matrix/${theme}-${width}-${route === "/" ? "executive" : route.slice(1).replaceAll("/", "-")}.png`,
-          fullPage: true,
+          fullPage: false,
         });
       }
       expect(errors).toEqual([]);
@@ -458,11 +471,259 @@ for (const theme of ["Claro", "Oscuro"]) {
           ),
         )
         .toBeTruthy();
-      await page.screenshot({
+      await capture(page, {
         path: `../.local/qa/zoom/${theme}-${route === "/" ? "executive" : route.slice(1).replaceAll("/", "-")}.png`,
-        fullPage: true,
+        fullPage: false,
       });
     }
     await context.close();
   });
 }
+
+test("identidad DI, navegación por teclado, retroceso y navegación contraída", async ({
+  page,
+}) => {
+  await login(page);
+  for (const asset of [
+    "symbol-light.svg",
+    "symbol-dark.svg",
+    "symbol-mono.svg",
+    "logo-light.svg",
+    "logo-dark.svg",
+    "logo-mono.svg",
+    "favicon.svg",
+    "app-icon.svg",
+  ]) {
+    const response = await page.request.get("/brand/" + asset);
+    expect(response.ok()).toBeTruthy();
+    const svg = await response.text();
+    expect(svg).toContain("<path");
+    expect(svg).not.toContain("<polygon");
+  }
+  await page.getByRole("link", { name: "Portafolio", exact: true }).focus();
+  await page.keyboard.press("Enter");
+  await expect(page).toHaveURL(/\/portafolio$/);
+  await page.getByRole("link", { name: "Proyectos", exact: true }).click();
+  await expect(page).toHaveURL(/\/proyectos$/);
+  await page.goBack();
+  await expect(
+    page.getByRole("link", { name: "Portafolio", exact: true }),
+  ).toHaveAttribute("aria-current", "page");
+  await page.getByLabel("Contraer navegación", { exact: true }).click();
+  await expect(page.locator(".app")).toHaveClass(/collapsed/);
+  await page.reload();
+  await expect(page.locator(".app")).toHaveClass(/collapsed/);
+  await page.getByLabel("Expandir navegación", { exact: true }).click();
+  await expect(page.locator(".app")).not.toHaveClass(/collapsed/);
+  await page.goto("/");
+  await page.getByRole("button", { name: /^Filtros/ }).click();
+  const programs = page.getByLabel("Filtrar por portafolio o programa");
+  const selectedProgram = (await programs
+    .locator("option")
+    .nth(1)
+    .textContent())!;
+  const [filteredResponse] = await Promise.all([
+    page.waitForResponse(
+      (r) =>
+        r.url().includes("/api/dashboard?") &&
+        new URL(r.url()).searchParams.get("program") === selectedProgram,
+    ),
+    programs.selectOption({ index: 1 }),
+  ]);
+  expect(filteredResponse.ok()).toBeTruthy();
+  const filtered = await filteredResponse.json();
+  expect(filtered.projects.length).toBeGreaterThan(0);
+  expect(
+    filtered.projects.every(
+      (p: { program: string }) => p.program === selectedProgram,
+    ),
+  ).toBeTruthy();
+  await page.getByRole("button", { name: "Aplicar y cerrar" }).click();
+  await expect(page.locator(".filter-chips")).toContainText("Programa:");
+  await page.getByRole("button", { name: "Restablecer", exact: true }).click();
+  await page
+    .getByRole("link", { name: "Exportar informe", exact: true })
+    .click();
+  await expect(page).toHaveURL(/\/informes$/);
+  await expect(page.getByLabel("Tipo de informe")).toBeVisible();
+});
+
+test("tema sistema y proporciones de la navegación persistente", async ({
+  page,
+}) => {
+  await login(page);
+  await page.goto("/configuracion");
+  await page.getByRole("button", { name: "Apariencia", exact: true }).click();
+  await page.getByRole("button", { name: "Sistema", exact: true }).click();
+  for (const scheme of ["dark", "light"] as const) {
+    await page.emulateMedia({ colorScheme: scheme });
+    await expect(page.locator("html")).toHaveAttribute("data-theme", scheme);
+    await page.reload();
+    await page.getByRole("button", { name: "Apariencia", exact: true }).click();
+    await expect(
+      page.getByRole("button", { name: "Sistema", exact: true }),
+    ).toHaveAttribute("aria-pressed", "true");
+    await expect(page.locator("html")).toHaveAttribute("data-theme", scheme);
+  }
+  await page.goto("/");
+  for (const width of [1440, 1920]) {
+    await page.setViewportSize({ width, height: 900 });
+    for (const collapsed of [true, false]) {
+      await page
+        .getByLabel(collapsed ? "Contraer navegación" : "Expandir navegación", {
+          exact: true,
+        })
+        .click();
+      await expect(page.locator(".app")).toHaveClass(
+        collapsed ? /collapsed/ : /^(?!.*collapsed)/,
+      );
+      await page.reload();
+      const sidebar = await page.locator(".sidebar").boundingBox();
+      expect(sidebar!.width).toBe(collapsed ? 80 : width === 1440 ? 232 : 248);
+      const icon = await page
+        .getByRole("link", { name: "Visión general", exact: true })
+        .locator("svg")
+        .boundingBox();
+      expect(icon!.width).toBe(20);
+      expect(icon!.x).toBeGreaterThanOrEqual(0);
+      expect(icon!.x + icon!.width).toBeLessThan(sidebar!.width);
+      const label = page
+        .getByRole("link", { name: "Visión general", exact: true })
+        .locator("span");
+      if (collapsed) await expect(label).toBeHidden();
+      else await expect(label).toBeVisible();
+    }
+  }
+});
+
+test("aviso sintético compacto también al seleccionar un corte histórico", async ({
+  page,
+}) => {
+  await login(page);
+  await page.getByLabel("Fecha final", { exact: true }).fill("31/03/2026");
+  await page.getByLabel("Fecha final", { exact: true }).press("Tab");
+  const note = page.getByRole("note", {
+    name: "Procedencia y fecha de los datos",
+  });
+  await expect(page.locator(".reference")).toContainText("28/03/2026");
+  await expect(note).toContainText("Datos sintéticos");
+  await expect(note).not.toContainText("posterior a hoy");
+  const data = await (
+    await page.request.get("/api/dashboard?end=2026-03-31")
+  ).json();
+  const [year, month, day] = data.current_date.split("-");
+  await expect(note).toContainText(`${day}/${month}/${year}`);
+  expect((await note.boundingBox())!.height).toBeLessThanOrEqual(34);
+  await page.setViewportSize({ width: 390, height: 844 });
+  expect((await note.boundingBox())!.height).toBeLessThanOrEqual(84);
+  await expect(page.locator(".overview-kpi").first()).toBeVisible();
+});
+
+test("la exportación detecta una sesión caducada y vuelve al acceso", async ({
+  page,
+}) => {
+  await login(page);
+  await page.goto("/informes");
+  await page.route("**/api/reports/pdf?**", (route) =>
+    route.fulfill({
+      status: 401,
+      contentType: "application/json",
+      body: JSON.stringify({ detail: "Sesión caducada" }),
+    }),
+  );
+  await page.getByRole("button", { name: "Generar y descargar" }).click();
+  await expect(
+    page.getByRole("button", { name: "Iniciar sesión" }),
+  ).toBeVisible();
+  await expect(page.getByRole("status")).toContainText("La sesión ha caducado");
+});
+
+test("los campos de formulario conservan un borde perceptible en ambos temas", async ({
+  page,
+}) => {
+  await login(page);
+  for (const [label, theme] of [
+    ["Claro", "light"],
+    ["Oscuro", "dark"],
+  ]) {
+    await page.goto("/configuracion");
+    await page.getByRole("button", { name: "Apariencia", exact: true }).click();
+    await page.getByRole("button", { name: label, exact: true }).click();
+    await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
+    await page.goto("/perfil");
+    const ratios = await page
+      .locator('.form-stack input:not([type="file"])')
+      .first()
+      .evaluate((element) => {
+        const rgb = (value: string) => {
+          if (value.startsWith("#")) {
+            let hex = value.slice(1);
+            if (hex.length === 3) hex = [...hex].map((c) => c + c).join("");
+            return hex.match(/../g)!.map((c) => parseInt(c, 16));
+          }
+          return value
+            .match(/[\d.]+/g)!
+            .slice(0, 3)
+            .map(Number);
+        };
+        const luminance = (value: string) =>
+          rgb(value)
+            .map((v) => v / 255)
+            .map((v) =>
+              v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4,
+            )
+            .reduce((sum, v, i) => sum + v * [0.2126, 0.7152, 0.0722][i], 0);
+        const border = luminance(getComputedStyle(element).borderColor);
+        const root = getComputedStyle(document.documentElement);
+        return ["--surface", "--surface-alt", "--bg"].map((name) => {
+          const background = luminance(root.getPropertyValue(name).trim());
+          return (
+            (Math.max(border, background) + 0.05) /
+            (Math.min(border, background) + 0.05)
+          );
+        });
+      });
+    expect(Math.min(...ratios)).toBeGreaterThanOrEqual(3);
+
+    const audit = await new AxeBuilder({ page })
+      .withTags(["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"])
+      .analyze();
+    expect(audit.violations).toEqual([]);
+  }
+});
+
+test("un corte importado no oculta los entregables sintéticos ni se etiqueta como simulado", async ({
+  page,
+}) => {
+  await login(page);
+  const me = await (await page.request.get("/api/auth/me")).json();
+  const headers = { "X-CSRF-Token": me.csrf };
+  const inspected = await page.request.post("/api/imports/validate", {
+    headers,
+    multipart: {
+      file: {
+        name: "qa-provenance.csv",
+        mimeType: "text/csv",
+        buffer: Buffer.from(
+          "project_id,date,bac,pv,ev,ac,currency\nDI-001,2027-01-28,120000,110000,109000,103000,EUR\n",
+        ),
+      },
+    },
+  });
+  expect(inspected.ok()).toBeTruthy();
+  const batch = await inspected.json();
+  expect(batch.valid).toBe(1);
+  const confirmed = await page.request.post(
+    `/api/imports/${batch.id}/confirm`,
+    { headers },
+  );
+  expect(confirmed.ok()).toBeTruthy();
+  await page.getByLabel("Filtrar por proyecto").selectOption("DI-001");
+  await page.getByLabel("Fecha final", { exact: true }).fill("31/01/2027");
+  await page.getByLabel("Fecha final", { exact: true }).press("Tab");
+  await expect(page.locator(".reference")).toContainText("28/01/2027");
+  await expect(page.locator(".reference")).toContainText("Corte analítico");
+  await expect(
+    page.getByRole("note", { name: "Procedencia y fecha de los datos" }),
+  ).toContainText("Datos sintéticos");
+});

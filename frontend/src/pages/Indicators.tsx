@@ -78,7 +78,7 @@ export const indicatorDefinitions = [
   ],
   [
     "throughput",
-    "Throughput",
+    "Entregas completadas",
     "Entregas completadas",
     "Recuento de entregas finalizadas en periodo",
     "Unidad: entregas, no puntos.",
@@ -86,7 +86,7 @@ export const indicatorDefinitions = [
   ],
   [
     "lead_time",
-    "Lead time",
+    "Tiempo total",
     "Tiempo desde creación",
     "Mediana(fecha fin − fecha creación)",
     "Días naturales. Solo fechas válidas y entregas finalizadas en periodo.",
@@ -94,7 +94,7 @@ export const indicatorDefinitions = [
   ],
   [
     "cycle_time",
-    "Cycle time",
+    "Tiempo de ciclo",
     "Tiempo desde inicio",
     "Mediana(fecha fin − fecha inicio)",
     "Días naturales. Se excluyen registros sin fecha de inicio.",

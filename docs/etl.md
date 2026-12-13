@@ -17,3 +17,7 @@ La calidad del conjunto disponible se calcula por separado: snapshots hasta el c
 Los fallos de lectura de archivos no se cuentan como filas rechazadas: tienen un registro propio de procesamiento con fecha, archivo saneado y mensaje. La actualidad se calcula desde la última incorporación confirmada/sincronización, con SLA persistente por fuente. Un archivo solo validado sin registros confirmados no se presenta actualizado. La semilla se muestra como Escenario simulado, sin falsa frescura empresarial.
 
 El registro de fuentes permite consultar procedencia, recuento, errores e historial, modificar nombre/SLA con permisos de administrador y abrir las acciones reales de importación o GitHub. Las fuentes de archivo proceden de lotes; no existe un editor arbitrario de conectores. Un token GitHub configurado sin sincronización correcta se presenta Sin verificar.
+
+## Alcance del filtro de fuente
+
+El filtro de fuente selecciona cortes financieros por su procedencia y limita los proyectos del análisis a los que tienen esos cortes. También se aplica a `fact_performance.csv` de la exportación dimensional. Los indicadores y hechos operativos usan los entregables de esos proyectos en el periodo; no se atribuye a un archivo financiero la procedencia de los entregables. En esta versión los entregables se cargan mediante la semilla de demostración, sin importación operativa. Su identificación sintética se conserva al importar nuevos cortes financieros.

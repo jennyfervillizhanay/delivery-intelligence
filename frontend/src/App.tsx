@@ -1,3 +1,4 @@
+import { ExecutiveOverview } from "./components/ExecutiveOverview";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { LucideIcon } from "lucide-react";
 import {
@@ -36,12 +37,7 @@ import {
   useNavigate,
 } from "react-router-dom";
 import { ApiError, api, dateLabel, setCsrf } from "./api";
-import {
-  Alerts,
-  Executive,
-  Financial,
-  Operational,
-} from "./components/analytics";
+import { Alerts, Financial, Operational } from "./components/analytics";
 import { EVMChart } from "./components/charts";
 import { FiltersBar } from "./components/FiltersBar";
 import { Login } from "./components/Login";
@@ -64,9 +60,9 @@ import type { Catalog, Dashboard, Filters, Preferences, User } from "./types";
 import { defaultFilters } from "./types";
 const groups: { name: string; items: [string, string, LucideIcon][] }[] = [
   {
-    name: "Inteligencia de negocio",
+    name: "Análisis y rendimiento",
     items: [
-      ["/", "Vista ejecutiva", Home],
+      ["/", "Visión general", Home],
       ["/portafolio", "Portafolio", Layers],
       ["/proyectos", "Proyectos", Folder],
       ["/indicadores", "Indicadores", ChartNoAxesCombined],
@@ -103,10 +99,11 @@ const descriptions: Record<string, string> = {
     "Entregas, cumplimiento de hitos y tiempos de ejecución.",
   "/tendencias": "Evolución mensual de los valores acumulados del portafolio.",
   "/importaciones":
-    "Carga, valida y consolida snapshots con trazabilidad de origen.",
+    "Carga, valida y consolida cortes financieros con trazabilidad de origen.",
   "/calidad": "Conoce la fiabilidad y las limitaciones de tus datos.",
   "/fuentes": "Origen, procedencia y disponibilidad de la información.",
-  "/integraciones": "Conecta fuentes externas mediante acceso autorizado.",
+  "/integraciones":
+    "Conexiones, intercambio de archivos y capacidades de Business Intelligence.",
   "/informes": "Convierte la selección actual en documentos para compartir.",
   "/configuracion":
     "Personaliza tu espacio y consulta la configuración del sistema.",
@@ -277,7 +274,16 @@ export default function App() {
   if (loading)
     return (
       <div className="app-loading">
-        <img src="/brand/symbol.svg" alt="" />
+        <img
+          className="brand-symbol-light"
+          src="/brand/symbol-light.svg"
+          alt=""
+        />
+        <img
+          className="brand-symbol-dark"
+          src="/brand/symbol-dark.svg"
+          alt=""
+        />
         Cargando Delivery Intelligence…
       </div>
     );
@@ -357,7 +363,16 @@ export default function App() {
       )}
       <aside className="sidebar">
         <div className="brand">
-          <img src="/brand/symbol.svg" alt="" />
+          <img
+            className="brand-symbol-light"
+            src="/brand/symbol-light.svg"
+            alt=""
+          />
+          <img
+            className="brand-symbol-dark"
+            src="/brand/symbol-dark.svg"
+            alt=""
+          />
           <span>
             Delivery
             <br />
@@ -402,11 +417,6 @@ export default function App() {
             </div>
           ))}
         </nav>
-        <div className="sidebar-footer">
-          <span className="environment-dot" />
-          <span>Demostración</span>
-          <small>v0.2</small>
-        </div>
       </aside>
       <div className="workspace" inert={mobile}>
         <header className="topbar">
@@ -417,7 +427,11 @@ export default function App() {
           >
             <Menu size={22} />
           </button>
-          <button className="global-search" onClick={() => setSearchOpen(true)}>
+          <button
+            aria-label="Buscar proyectos, indicadores o informes…"
+            className="global-search"
+            onClick={() => setSearchOpen(true)}
+          >
             <Search size={20} />
             <span>Buscar proyectos, indicadores o informes…</span>
             <kbd>⌘ K</kbd>
@@ -507,7 +521,9 @@ export default function App() {
             {analytical && data?.reference && (
               <div className="reference">
                 <span className="small muted">
-                  {data.simulation ? "Corte simulado" : "Corte analítico"}
+                  {data.reference_simulation
+                    ? "Corte simulado"
+                    : "Corte analítico"}
                 </span>
                 <strong>{dateLabel(data.reference)}</strong>
               </div>
@@ -516,6 +532,7 @@ export default function App() {
           {analytical && (
             <>
               <FiltersBar
+                canExport={can("export") && location.pathname !== "/informes"}
                 lockedProject={routeProject || undefined}
                 filters={filters}
                 setFilters={setFilters}
@@ -523,11 +540,25 @@ export default function App() {
                 preferences={prefs}
                 onSave={() => setSaveView(true)}
               />
-              {data?.future_reference && (
-                <p className="simulation-note">
-                  Escenario de demostración con datos sintéticos posteriores a
-                  la fecha actual ({dateLabel(data.current_date)}). No
-                  representa resultados reales observados.
+              {data && (data.simulation || data.future_reference) && (
+                <p
+                  className="simulation-note"
+                  role="note"
+                  aria-label="Procedencia y fecha de los datos"
+                >
+                  <strong>
+                    {data.simulation
+                      ? "Datos sintéticos · demostración."
+                      : "Corte con fecha futura."}
+                  </strong>
+                  <span>Fecha actual: {dateLabel(data.current_date)}.</span>
+                  {data.simulation && data.future_reference && (
+                    <span>
+                      {data.reference_simulation
+                        ? "Corte simulado posterior a hoy."
+                        : "Corte analítico posterior a hoy."}
+                    </span>
+                  )}
                 </p>
               )}
             </>
@@ -536,7 +567,7 @@ export default function App() {
             <Route
               path="/"
               element={view((d) => (
-                <Executive data={d} setFilters={setFilters} />
+                <ExecutiveOverview data={d} setFilters={setFilters} />
               ))}
             />
             <Route
@@ -619,7 +650,14 @@ export default function App() {
             />
             <Route
               path="/integraciones"
-              element={<Integrations notify={notify} isAdmin={can("admin")} />}
+              element={
+                <Integrations
+                  notify={notify}
+                  isAdmin={can("admin")}
+                  canImport={can("import")}
+                  canExport={can("export")}
+                />
+              }
             />
             <Route
               path="/informes"
@@ -662,10 +700,6 @@ export default function App() {
               }
             />
           </Routes>
-          <footer className="workspace-footer">
-            <span>Delivery Intelligence</span>
-            <span>Analítica PMO · v0.2.0</span>
-          </footer>
         </main>
       </div>
       {toast && (

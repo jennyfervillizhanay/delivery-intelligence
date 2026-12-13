@@ -93,6 +93,8 @@ export async function download(path: string, filename: string) {
     const body = await response
       .json()
       .catch(() => ({ detail: "No se pudo descargar el archivo." }));
+    if (response.status === 401)
+      window.dispatchEvent(new Event("delivery-session-expired"));
     throw new ApiError(
       typeof body.detail === "string"
         ? body.detail

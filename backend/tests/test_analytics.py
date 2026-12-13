@@ -62,3 +62,25 @@ def test_empty_selection(client):
     assert data["projects"] == []
     assert data["summary"]["otd"] is None
     assert data["summary"]["cpi"] is None
+
+
+def test_history_matches_each_persisted_cutoff(client):
+    """A chart must not reshape stored history to match a visual reference."""
+    authenticate(client)
+    history = client.get("/api/dashboard").json()["history"]
+    previous = {"pv": 0, "ev": 0, "ac": 0}
+    for point in history:
+        cutoff = client.get("/api/dashboard", params={"end": point["date"]}).json()
+        for key in ("pv", "ev", "ac"):
+            assert point[key] == pytest.approx(cutoff["summary"][key])
+            assert point["period_" + key] == pytest.approx(point[key] - previous[key])
+        previous = point
+
+
+def test_github_requires_token_and_repository(client, monkeypatch):
+    authenticate(client)
+    monkeypatch.setenv("GITHUB_TOKEN", "test-token-never-used")
+    monkeypatch.delenv("GITHUB_REPOSITORY", raising=False)
+    assert client.get("/api/integrations").json()["github"]["configured"] is False
+    monkeypatch.setenv("GITHUB_REPOSITORY", "example/repo")
+    assert client.get("/api/integrations").json()["github"]["configured"] is True

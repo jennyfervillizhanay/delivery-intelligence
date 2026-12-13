@@ -7,6 +7,9 @@ import {
   CartesianGrid,
   Cell,
   Legend,
+  Line,
+  LineChart,
+  ReferenceLine,
   Pie,
   PieChart,
   ResponsiveContainer,
@@ -14,16 +17,9 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
-import { dateLabel, money, number } from "../api";
+import { money, number } from "../api";
 import type { History, Project } from "../types";
 import { Empty, Panel } from "./ui";
-const chartColors = [
-  "var(--mineral)",
-  "var(--champagne)",
-  "var(--copper)",
-  "var(--mineral)",
-  "#b9b8b2",
-];
 export function EVMChart({
   history,
   currency = "EUR",
@@ -33,6 +29,7 @@ export function EVMChart({
 }) {
   const [mode, setMode] = useState("Acumulado");
   const [visible, setVisible] = useState(["pv", "ev", "ac"]);
+
   const points =
     mode === "Acumulado"
       ? history
@@ -42,202 +39,212 @@ export function EVMChart({
           ev: p.period_ev,
           ac: p.period_ac,
         }));
+
+  const series = [
+    { key: "ev", label: "EV · Valor ganado", color: "var(--evm-ev)" },
+    { key: "pv", label: "PV · Valor planificado", color: "var(--evm-pv)" },
+    { key: "ac", label: "AC · Coste real", color: "var(--evm-ac)" },
+  ];
+
+  const formatter = new Intl.NumberFormat("es-ES", {
+    style: "currency",
+    currency,
+    maximumFractionDigits: 2,
+  });
+
+  function toggleSeries(key: string) {
+    setVisible((previous) =>
+      previous.includes(key)
+        ? previous.length > 1
+          ? previous.filter((item) => item !== key)
+          : previous
+        : [...previous, key],
+    );
+  }
+
   return (
     <Panel
-      title="Valor ganado (EVM)"
-      className="evm-panel"
+      title="Tendencia del valor ganado"
+      className="evm-panel evm-corporate"
       action={
         <div className="segmented">
-          {["Acumulado", "Mensual"].map((m) => (
+          {["Mensual", "Acumulado"].map((item) => (
             <button
-              key={m}
-              aria-pressed={mode === m}
-              onClick={() => setMode(m)}
+              key={item}
+              aria-pressed={mode === item}
+              onClick={() => setMode(item)}
             >
-              {m}
+              {item}
             </button>
           ))}
         </div>
       }
     >
-      {!history.length ? (
-        <Empty>No hay snapshots en el periodo seleccionado.</Empty>
+      {!points.length ? (
+        <Empty>No hay datos en el periodo seleccionado.</Empty>
       ) : (
         <>
-          <p className="chart-unit">
-            Importes en {currency} ·{" "}
-            {mode === "Mensual"
-              ? "Diferencias entre cortes"
-              : "Valores acumulados"}
-          </p>
-          {mode === "Mensual" && history.some((p) => !p.period_complete) && (
-            <p className="small muted">
-              Sin comparación anterior en algunos cortes: los valores
-              desconocidos no se sustituyen por cero.
-            </p>
-          )}
-          <div className="chart-wrap">
+          <div className="evm-corporate-chart">
             <ResponsiveContainer width="100%" height="100%">
               <AreaChart
                 data={points}
-                margin={{ top: 15, right: 12, left: 5, bottom: 0 }}
+                margin={{ top: 12, right: 12, bottom: 4, left: 0 }}
               >
                 <defs>
-                  {["pv", "ev", "ac"].map((k, i) => (
-                    <linearGradient
-                      key={k}
-                      id={"area-" + k}
-                      x1="0"
-                      y1="0"
-                      x2="0"
-                      y2="1"
-                    >
-                      <stop
-                        offset="0%"
-                        stopColor={
-                          [chartColors[0], chartColors[2], "var(--series-ac)"][
-                            i
-                          ]
-                        }
-                        stopOpacity={0.2}
-                      />
-                      <stop
-                        offset="100%"
-                        stopColor={
-                          [chartColors[0], chartColors[2], "var(--series-ac)"][
-                            i
-                          ]
-                        }
-                        stopOpacity={0}
-                      />
-                    </linearGradient>
-                  ))}
+                  <linearGradient
+                    id="delivery-earned-gradient"
+                    x1="0"
+                    y1="0"
+                    x2="0"
+                    y2="1"
+                  >
+                    <stop
+                      offset="0%"
+                      stopColor="var(--evm-ev)"
+                      stopOpacity={0.22}
+                    />
+                    <stop
+                      offset="100%"
+                      stopColor="var(--evm-ev)"
+                      stopOpacity={0.015}
+                    />
+                  </linearGradient>
                 </defs>
-                <CartesianGrid vertical={false} stroke="var(--border)" />
+
+                <CartesianGrid
+                  vertical={false}
+                  stroke="var(--border)"
+                  strokeWidth={0.8}
+                />
+
                 <XAxis
                   dataKey="date"
-                  tickFormatter={(v) =>
-                    new Date(v + "T12:00:00").toLocaleDateString("es-ES", {
-                      month: "short",
-                    })
-                  }
-                  tickLine={false}
                   axisLine={false}
-                  tick={{ fill: "var(--muted)", fontSize: 13 }}
-                  minTickGap={20}
+                  tickLine={false}
+                  tick={{ fontSize: 11, fill: "var(--muted)" }}
+                  tickMargin={10}
+                  tickFormatter={(value) => {
+                    const date = new Date(value);
+                    return Number.isNaN(date.getTime())
+                      ? String(value)
+                      : date.toLocaleDateString("es-ES", {
+                          month: "short",
+                          timeZone: "UTC",
+                        });
+                  }}
                 />
+
                 <YAxis
-                  tickFormatter={(v) =>
-                    v >= 1e6
-                      ? number(v / 1e6, 1) + " M"
-                      : number(v / 1000, 0) + " k"
-                  }
-                  width={58}
+                  width={52}
                   axisLine={false}
                   tickLine={false}
-                  tick={{ fill: "var(--muted)", fontSize: 13 }}
+                  tick={{ fontSize: 11, fill: "var(--muted)" }}
+                  tickFormatter={(value) =>
+                    new Intl.NumberFormat("es-ES", {
+                      notation: "compact",
+                      maximumFractionDigits: 1,
+                    }).format(value)
+                  }
                 />
+
                 <Tooltip
                   contentStyle={{
                     background: "var(--surface)",
                     border: "1px solid var(--border)",
                     borderRadius: 8,
+                    fontSize: 12,
                     color: "var(--text)",
                   }}
-                  labelFormatter={(v) => dateLabel(String(v))}
-                  formatter={(v) => money(Number(v), currency)}
+                  labelStyle={{
+                    color: "var(--text)",
+                    fontWeight: 600,
+                  }}
+                  formatter={(value) => formatter.format(Number(value))}
                 />
-                {[
-                  ["pv", "PV · Planificado"],
-                  ["ev", "EV · Ganado"],
-                  ["ac", "AC · Real"],
-                ].map(
-                  ([key, name], i) =>
-                    visible.includes(key) && (
-                      <Area
-                        key={key}
-                        type="monotone"
-                        dataKey={key}
-                        name={name}
-                        stroke={
-                          [chartColors[0], chartColors[2], "var(--series-ac)"][
-                            i
-                          ]
-                        }
-                        fill={"url(#area-" + key + ")"}
-                        strokeWidth={2.2}
-                        dot={{ r: 3, strokeWidth: 1.5 }}
-                        isAnimationActive={false}
-                      />
-                    ),
-                )}
+
+                <Area
+                  type="monotone"
+                  dataKey="pv"
+                  name="Valor planificado"
+                  stroke="var(--evm-pv)"
+                  strokeWidth={1.6}
+                  strokeDasharray="5 4"
+                  fill="none"
+                  hide={!visible.includes("pv")}
+                  isAnimationActive={false}
+                  connectNulls={false}
+                />
+
+                <Area
+                  type="monotone"
+                  dataKey="ac"
+                  name="Coste real"
+                  stroke="var(--evm-ac)"
+                  strokeWidth={1.6}
+                  strokeDasharray="2 4"
+                  fill="none"
+                  hide={!visible.includes("ac")}
+                  isAnimationActive={false}
+                  connectNulls={false}
+                />
+
+                <Area
+                  type="monotone"
+                  dataKey="ev"
+                  name="Valor ganado"
+                  stroke="var(--evm-ev)"
+                  strokeWidth={2.6}
+                  fill="url(#delivery-earned-gradient)"
+                  hide={!visible.includes("ev")}
+                  isAnimationActive={false}
+                  connectNulls={false}
+                  dot={{
+                    r: 3,
+                    fill: "var(--surface)",
+                    stroke: "var(--evm-ev)",
+                    strokeWidth: 1.8,
+                  }}
+                  activeDot={{
+                    r: 5,
+                    fill: "var(--evm-ev)",
+                    stroke: "var(--surface)",
+                    strokeWidth: 2,
+                  }}
+                />
               </AreaChart>
             </ResponsiveContainer>
           </div>
-          <div className="chart-legend">
-            {[
-              ["pv", "PV · Planificado"],
-              ["ev", "EV · Ganado"],
-              ["ac", "AC · Real"],
-            ].map(([key, label], i) => (
+
+          <div className="evm-corporate-legend">
+            {series.map((item) => (
               <button
-                key={key}
-                aria-pressed={visible.includes(key)}
-                style={{ opacity: visible.includes(key) ? 1 : 0.45 }}
-                onClick={() =>
-                  setVisible((v) =>
-                    v.includes(key) ? v.filter((x) => x !== key) : [...v, key],
-                  )
-                }
+                key={item.key}
+                type="button"
+                aria-pressed={visible.includes(item.key)}
+                onClick={() => toggleSeries(item.key)}
               >
-                <i
-                  style={{
-                    background: [
-                      chartColors[0],
-                      chartColors[2],
-                      "var(--series-ac)",
-                    ][i],
-                  }}
+                <span
+                  className={"evm-series evm-series-" + item.key}
+                  style={{ borderColor: item.color }}
                 />
-                {label}
+                {item.label}
               </button>
             ))}
           </div>
-          <details className="data-alternative">
-            <summary>Consultar datos y valores exactos</summary>
-            <div
-              className="table-scroll"
-              tabIndex={0}
-              role="region"
-              aria-label="Tabla de datos desplazable"
-            >
-              <table>
-                <thead>
-                  <tr>
-                    <th>Fecha</th>
-                    <th>PV</th>
-                    <th>EV</th>
-                    <th>AC</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {points.map((p) => (
-                    <tr key={p.date}>
-                      <td>{dateLabel(p.date)}</td>
-                      <td>{money(p.pv, currency)}</td>
-                      <td>{money(p.ev, currency)}</td>
-                      <td>{money(p.ac, currency)}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </details>
         </>
       )}
     </Panel>
   );
 }
+
+const portfolioColors: Record<string, string> = {
+  "En curso": "var(--portfolio-active)",
+  Planificado: "var(--portfolio-planned)",
+  "En riesgo": "var(--portfolio-risk)",
+  "Con desviación": "var(--portfolio-warning)",
+  Cerrado: "var(--portfolio-closed)",
+};
+
 export function PortfolioChart({
   statuses,
   onSelect,
@@ -264,8 +271,11 @@ export function PortfolioChart({
                 stroke="none"
                 isAnimationActive={false}
               >
-                {data.map((d, i) => (
-                  <Cell key={d.name} fill={chartColors[i]} />
+                {data.map((d) => (
+                  <Cell
+                    key={d.name}
+                    fill={portfolioColors[d.name] ?? "var(--mineral)"}
+                  />
                 ))}
               </Pie>
             </PieChart>
@@ -276,9 +286,13 @@ export function PortfolioChart({
           </div>
         </div>
         <div className="donut-legend">
-          {data.map((d, i) => (
+          {data.map((d) => (
             <button key={d.name} onClick={() => onSelect(d.name)}>
-              <i style={{ background: chartColors[i] }} />
+              <i
+                style={{
+                  background: portfolioColors[d.name] ?? "var(--mineral)",
+                }}
+              />
               <span>{d.name}</span>
               <b>{d.value}</b>
               <small>
@@ -431,6 +445,96 @@ export function OperationalChart({ projects }: { projects: Project[] }) {
           </table>
         </div>
       </details>
+    </Panel>
+  );
+}
+
+export function PerformanceChart({ history }: { history: History[] }) {
+  const [mode, setMode] = useState("both");
+  return (
+    <Panel
+      title="Evolución del rendimiento"
+      action={
+        <select
+          aria-label="Series de rendimiento"
+          value={mode}
+          onChange={(e) => setMode(e.target.value)}
+        >
+          <option value="both">CPI y SPI</option>
+          <option value="cpi">CPI</option>
+          <option value="spi">SPI</option>
+        </select>
+      }
+    >
+      <div className="performance-chart">
+        <ResponsiveContainer width="100%" height="100%">
+          <LineChart
+            data={history}
+            margin={{ top: 8, right: 12, bottom: 0, left: 0 }}
+          >
+            <CartesianGrid vertical={false} stroke="var(--border)" />
+            <XAxis
+              dataKey="date"
+              tickFormatter={(v) =>
+                new Date(v).toLocaleDateString("es-ES", {
+                  month: "short",
+                  timeZone: "Europe/Madrid",
+                })
+              }
+              tick={{ fill: "var(--muted)", fontSize: 12 }}
+              tickLine={false}
+            />
+            <YAxis
+              width={48}
+              domain={[
+                (min: number) => Math.min(0.8, Math.floor(min * 10) / 10),
+                (max: number) => Math.max(1.2, Math.ceil(max * 10) / 10),
+              ]}
+              tickFormatter={(v) => number(v)}
+              tick={{ fill: "var(--muted)", fontSize: 12 }}
+              tickLine={false}
+            />
+            <ReferenceLine y={1} stroke="var(--muted)" strokeDasharray="4 4" />
+            <Tooltip
+              contentStyle={{
+                background: "var(--surface)",
+                border: "1px solid var(--border)",
+                borderRadius: 8,
+                color: "var(--text)",
+              }}
+              formatter={(v) => number(Number(v))}
+              labelFormatter={(v) =>
+                new Date(String(v)).toLocaleDateString("es-ES", {
+                  month: "long",
+                  year: "numeric",
+                  timeZone: "Europe/Madrid",
+                })
+              }
+            />
+            <Legend />
+            <Line
+              hide={mode === "spi"}
+              type="monotone"
+              dataKey="cpi"
+              name="CPI"
+              stroke="var(--evm-ev)"
+              strokeWidth={2.5}
+              dot={{ r: 3 }}
+              isAnimationActive={false}
+            />
+            <Line
+              hide={mode === "cpi"}
+              type="monotone"
+              dataKey="spi"
+              name="SPI"
+              stroke="var(--evm-ac)"
+              strokeWidth={2}
+              dot={{ r: 3 }}
+              isAnimationActive={false}
+            />
+          </LineChart>
+        </ResponsiveContainer>
+      </div>
     </Panel>
   );
 }

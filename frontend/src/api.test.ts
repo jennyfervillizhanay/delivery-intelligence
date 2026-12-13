@@ -15,3 +15,38 @@ describe("presentación regional y datos ausentes", () => {
     expect(number(78, 1)).toBe("78,0");
   });
 });
+
+describe("sesión caducada durante una exportación", () => {
+  it("notifica la caducidad también al descargar", async () => {
+    const { vi } = await import("vitest");
+    const { download, ApiError } = await import("./api");
+    const events = new EventTarget();
+    const expired = vi.fn();
+    events.addEventListener("delivery-session-expired", expired);
+    vi.stubGlobal("window", events);
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue(
+        new Response(JSON.stringify({ detail: "Sesión caducada" }), {
+          status: 401,
+        }),
+      ),
+    );
+    try {
+      await expect(download("/reports/pdf", "qa.pdf")).rejects.toBeInstanceOf(
+        ApiError,
+      );
+      expect(expired).toHaveBeenCalledOnce();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+});
+
+describe("redondeo decimal de presentación", () => {
+  it("mantiene el mismo criterio en los límites usados por los informes", () => {
+    expect(number(1.005)).toBe("1,01");
+    expect(number(2.675)).toBe("2,68");
+    expect(number(-1.005)).toBe("−1,01");
+  });
+});

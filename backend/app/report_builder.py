@@ -13,6 +13,7 @@ from reportlab.lib.pagesizes import A4, landscape
 from reportlab.lib.styles import getSampleStyleSheet
 from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, Table as PDFTable, TableStyle
 from .reports import safe, pdf_report, xlsx_report
+from .formatting import number_label
 
 LABELS = {
     "id": "ID",
@@ -33,9 +34,9 @@ LABELS = {
     "tcpi": "TCPI",
     "completed": "Completadas",
     "ontime": "Puntuales",
-    "throughput": "Throughput",
-    "lead_time": "Lead time (días)",
-    "cycle_time": "Cycle time (días)",
+    "throughput": "Entregas completadas",
+    "lead_time": "Tiempo total (días)",
+    "cycle_time": "Tiempo de ciclo (días)",
     "milestones": "Hitos evaluados",
     "milestone_rate": "Hitos en plazo",
     "overdue": "Vencidas al corte",
@@ -253,13 +254,13 @@ def render_report(data, dataset, format):
             ws.freeze_panes = "C2" if ws == sheet else None
             for cells in ws:
                 for cell in cells:
-                    cell.font = Font(name="Arial", size=10, color="202326")
+                    cell.font = Font(name="Arial", size=10, color="0F2A44")
                     cell.alignment = Alignment(
                         vertical="center",
                         horizontal="right" if isinstance(cell.value, (int, float)) else "left",
                     )
             for cell in ws[1]:
-                cell.fill = PatternFill("solid", fgColor="202326")
+                cell.fill = PatternFill("solid", fgColor="0F2A44")
                 cell.font = Font(name="Arial", size=10, bold=True, color="FFFFFF")
             for col in ws.columns:
                 ws.column_dimensions[col[0].column_letter].width = min(
@@ -287,9 +288,12 @@ def render_report(data, dataset, format):
                     letter = get_column_letter(i)
                     sheet.conditional_formatting.add(
                         f"{letter}2:{letter}{len(rows) + 1}",
-                        CellIsRule(operator="lessThan", formula=["0"], font=Font(color="93432E")),
+                        CellIsRule(operator="lessThan", formula=["0"], font=Font(color="B42332")),
                     )
         out = BytesIO()
+        from .excel_design import style_workbook
+
+        style_workbook(book, data)
         book.save(out)
         return out.getvalue()
     out = BytesIO()
@@ -331,7 +335,7 @@ def render_report(data, dataset, format):
             if value is None:
                 return "No disponible"
             if isinstance(value, (int, float)):
-                text = f"{value:,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")
+                text = number_label(value)
                 return text + (" %" if col["kind"] == "percent" else "")
             return str(value)
 
@@ -349,7 +353,7 @@ def render_report(data, dataset, format):
         table.setStyle(
             TableStyle(
                 [
-                    ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#E8DED5")),
+                    ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#E7F1FB")),
                     ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
                     ("TOPPADDING", (0, 0), (-1, -1), 8),
                     ("BOTTOMPADDING", (0, 0), (-1, -1), 8),
@@ -357,7 +361,7 @@ def render_report(data, dataset, format):
                         "ROWBACKGROUNDS",
                         (0, 1),
                         (-1, -1),
-                        [colors.white, colors.HexColor("#F7F5F2")],
+                        [colors.white, colors.HexColor("#F4F7FA")],
                     ),
                 ]
             )

@@ -140,9 +140,9 @@ def main():
             db.add(
                 User(
                     email="admin@delivery.local",
-                    name="Alex Rivera",
-                    first_name="Alex",
-                    last_name="Rivera",
+                    name="Jennyfer Villizhañay",
+                    first_name="Jennyfer",
+                    last_name="Villizhañay",
                     password_hash=PasswordHasher().hash(password),
                 )
             )

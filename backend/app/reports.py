@@ -12,6 +12,8 @@ from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, Table as PD
 from reportlab.graphics.shapes import Drawing
 from xml.sax.saxutils import escape
 
+from .formatting import number_label
+
 COLUMNS = [
     ("id", "ID"),
     ("name", "Proyecto"),
@@ -51,7 +53,14 @@ def xlsx_report(data):
     summary.title = "Resumen ejecutivo"
     summary.append(["Delivery Intelligence", "Informe de portafolio"])
     summary.append(["Fecha de referencia", data["reference"]])
-    summary.append(["Origen", "Datos sintéticos reproducibles e importaciones confirmadas"])
+    summary.append(
+        [
+            "Origen",
+            "Datos sintéticos reproducibles e importaciones confirmadas"
+            if data["simulation"]
+            else "Registros importados",
+        ]
+    )
     summary.append(["Moneda", data["currency"]])
     for key, label in [
         ("bac", "Presupuesto"),
@@ -93,7 +102,7 @@ def xlsx_report(data):
         ws.freeze_panes = "A2"
         ws.auto_filter.ref = ws.dimensions
         for cell in ws[1]:
-            cell.fill = PatternFill("solid", fgColor="202326")
+            cell.fill = PatternFill("solid", fgColor="0F2A44")
             cell.font = Font(color="FFFFFF", bold=True)
         for col in ws.columns:
             letter = col[0].column_letter
@@ -109,7 +118,7 @@ def xlsx_report(data):
                     cell.number_format = "dd/mm/yyyy"
     if sheet.max_row > 1:
         table = Table(displayName="Portafolio", ref=sheet.dimensions)
-        table.tableStyleInfo = TableStyleInfo(name="TableStyleMedium4", showRowStripes=True)
+        table.tableStyleInfo = TableStyleInfo(name="TableStyleMedium2", showRowStripes=True)
         sheet.add_table(table)
         chart = BarChart()
         chart.title = "Presupuesto y coste por proyecto"
@@ -123,7 +132,7 @@ def xlsx_report(data):
             titles_from_data=True,
         )
         chart.set_categories(Reference(sheet, min_col=1, min_row=2, max_row=sheet.max_row))
-        chart.width, chart.height = 24, 12
+        chart.width, chart.height = 22, 12
         summary.add_chart(chart, "D2")
     calculation = book.create_sheet("Cálculo EVM")
     calculation.append(["Proyecto", "BAC", "PV", "EV", "AC", "CV", "SV", "CPI", "SPI", "EAC"])
@@ -149,8 +158,8 @@ def xlsx_report(data):
             "Completadas",
             "Puntuales",
             "OTD",
-            "Lead time mediano (días)",
-            "Cycle time mediano (días)",
+            "Tiempo total mediano (días)",
+            "Tiempo de ciclo mediano (días)",
             "Hitos en plazo",
             "Hitos con vencimiento",
         ]
@@ -217,7 +226,7 @@ def xlsx_report(data):
         for row in ws:
             ws.row_dimensions[row[0].row].height = 20
             for cell in row:
-                cell.font = Font(name="Arial", size=10, color="202326")
+                cell.font = Font(name="Arial", size=10, color="0F2A44")
                 cell.alignment = Alignment(
                     vertical="center",
                     horizontal="right"
@@ -225,7 +234,7 @@ def xlsx_report(data):
                     else "left",
                 )
         for cell in ws[1]:
-            cell.fill = PatternFill("solid", fgColor="202326")
+            cell.fill = PatternFill("solid", fgColor="0F2A44")
             cell.font = Font(name="Arial", size=10, bold=True, color="FFFFFF")
             cell.alignment = Alignment(vertical="center", horizontal="center")
         ws.auto_filter.ref = ws.dimensions
@@ -261,7 +270,7 @@ def xlsx_report(data):
     summary.freeze_panes = None
     summary.auto_filter.ref = None
     summary.column_dimensions["A"].width = 28
-    summary.column_dimensions["B"].width = 62
+    summary.column_dimensions["B"].width = 24
     summary["B16"] = data["summary"]["otd"] / 100 if data["summary"]["otd"] is not None else None
     summary["B16"].number_format = "0.0%"
     for i, project in enumerate(data["projects"], 2):
@@ -271,7 +280,9 @@ def xlsx_report(data):
         operations.cell(i, 5).number_format = "0.0"
         operations.cell(i, 6).number_format = "0.0"
         for j in range(2, 11):
-            calculation.cell(i, j).number_format = "#,##0.00;[Red]-#,##0.00"
+            calculation.cell(i, j).number_format = (
+                "0.00" if j in (8, 9) else f'#,##0.00 "{unit}";[Red]-#,##0.00 "{unit}"'
+            )
     calculation.column_dimensions["A"].width = 18
     if data["projects"]:
         calculation.conditional_formatting.add(
@@ -279,14 +290,14 @@ def xlsx_report(data):
             CellIsRule(
                 operator="lessThan",
                 formula=["0"],
-                fill=PatternFill("solid", fgColor="F5E4DC"),
-                font=Font(color="93432E"),
+                fill=PatternFill("solid", fgColor="FCE8EB"),
+                font=Font(color="B42332"),
             ),
         )
         from openpyxl.chart.series import SeriesLabel
 
         for series, color, label in zip(
-            chart.series, ("8B9198", "B46D5B"), ("Presupuesto", "Coste real")
+            chart.series, ("8190A3", "1769AA"), ("Presupuesto", "Coste real")
         ):
             series.graphicalProperties.solidFill = color
             series.title = SeriesLabel(v=label)
@@ -295,6 +306,9 @@ def xlsx_report(data):
     quality["B6"].alignment = Alignment(wrap_text=True, vertical="center")
     quality.row_dimensions[6].height = 40
     out = BytesIO()
+    from .excel_design import style_workbook
+
+    style_workbook(book, data)
     book.save(out)
     return out.getvalue()
 
@@ -311,20 +325,16 @@ def pdf_report(data):
     styles.add(
         ParagraphStyle(
             name="Brand",
-            fontSize=20,
-            leading=24,
-            textColor=colors.HexColor("#202326"),
+            fontSize=22,
+            leading=27,
+            textColor=colors.HexColor("#0F2A44"),
             spaceAfter=12,
         )
     )
     styles.add(ParagraphStyle(name="TableText", fontSize=9, leading=12))
 
     def num(value, decimals=2):
-        return (
-            f"{value:,.{decimals}f}".replace(",", "X").replace(".", ",").replace("X", ".")
-            if value is not None
-            else "N/D"
-        )
+        return number_label(value, decimals, missing="N/D")
 
     def date_display(value):
         return datetime.fromisoformat(value).strftime("%d/%m/%Y") if value else "Sin datos"
@@ -342,7 +352,7 @@ def pdf_report(data):
     subtitle = Paragraph("Informe ejecutivo de portafolio", styles["Heading2"])
     note = Paragraph(
         escape(
-            f"Corte {'simulado' if data.get('simulation') else 'analítico'}: {date_display(data['reference'])}. Moneda: {data['currency']}. Generado: {date_display(data.get('current_date'))}."
+            f"Corte {'simulado' if data.get('reference_simulation', data.get('simulation')) else 'analítico'}: {date_display(data['reference'])}. Moneda: {data['currency']}. Generado: {date_display(data.get('current_date'))}."
         ),
         styles["Normal"],
     )
@@ -369,8 +379,8 @@ def pdf_report(data):
     kpis.setStyle(
         TableStyle(
             [
-                ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#F1EFEB")),
-                ("TEXTCOLOR", (0, 0), (-1, -1), colors.HexColor("#202326")),
+                ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#E7F1FB")),
+                ("TEXTCOLOR", (0, 0), (-1, -1), colors.HexColor("#0F2A44")),
                 ("FONTNAME", (0, 1), (-1, 1), "Helvetica-Bold"),
                 ("FONTSIZE", (0, 1), (-1, 1), 16),
                 ("TOPPADDING", (0, 0), (-1, -1), 10),
@@ -379,12 +389,12 @@ def pdf_report(data):
         )
     )
     chart = Drawing(775, 205)
-    chart.add(Rect(0, 0, 775, 205, fillColor=colors.HexColor("#F7F5F2"), strokeColor=None))
+    chart.add(Rect(0, 0, 775, 205, fillColor=colors.HexColor("#F7F9FC"), strokeColor=None))
     history = data["history"]
     maximum = max((p[k] for p in history for k in ("pv", "ev", "ac")), default=1) or 1
     for n in range(5):
         y = 35 + n * 34
-        chart.add(Line(58, y, 745, y, strokeColor=colors.HexColor("#DDDAD5"), strokeWidth=0.5))
+        chart.add(Line(58, y, 745, y, strokeColor=colors.HexColor("#E4E7EC"), strokeWidth=0.5))
         chart.add(
             String(
                 49,
@@ -392,13 +402,13 @@ def pdf_report(data):
                 num(maximum * n / 4 / 1000000, 1) + " M",
                 textAnchor="end",
                 fontSize=8,
-                fillColor=colors.HexColor("#62676B"),
+                fillColor=colors.HexColor("#667085"),
             )
         )
     for key, label, shade in (
-        ("pv", "PV: planificado", "#8B9198"),
-        ("ev", "EV: ganado", "#B46D5B"),
-        ("ac", "AC: real", "#92714C"),
+        ("pv", "PV: planificado", "#8190A3"),
+        ("ev", "EV: ganado", "#1769AA"),
+        ("ac", "AC: real", "#76A9D8"),
     ):
         points = []
         for i, point in enumerate(history):
@@ -454,11 +464,13 @@ def pdf_report(data):
         ]
         for p in data["projects"]
     ]
-    table = PDFTable(rows, colWidths=[184, 80, 82, 82, 82, 82, 42, 42], repeatRows=1, hAlign="LEFT")
+    table = PDFTable(
+        rows, colWidths=[190, 100, 100, 100, 100, 100, 42, 42], repeatRows=1, hAlign="LEFT"
+    )
     table.setStyle(
         TableStyle(
             [
-                ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#202326")),
+                ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#0F2A44")),
                 ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
                 ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
                 ("FONTSIZE", (0, 0), (-1, -1), 9),
@@ -466,7 +478,7 @@ def pdf_report(data):
                 ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
                 ("TOPPADDING", (0, 0), (-1, -1), 8),
                 ("BOTTOMPADDING", (0, 0), (-1, -1), 8),
-                ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.HexColor("#F7F5F2"), colors.white]),
+                ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.HexColor("#F4F7FA"), colors.white]),
             ]
         )
     )
@@ -476,7 +488,7 @@ def pdf_report(data):
         Paragraph("Rendimiento operativo y calidad", styles["Heading3"]),
         Paragraph(
             escape(
-                f"Throughput: {s['throughput']} entregas. Lead time mediano: {num(s['lead_time'], 1)} días. Cycle time mediano: {num(s['cycle_time'], 1)} días. Importaciones: {data['quality']['valid']} filas válidas de {data['quality']['total']} evaluadas. La semilla sintética se excluye de la tasa de importación. Calidad analítica: {data['quality']['available']['valid']} válidos de {data['quality']['available']['total']} registros evaluados."
+                f"Entregas completadas: {s['throughput']} entregas. Tiempo total mediano: {num(s['lead_time'], 1)} días. Tiempo de ciclo mediano: {num(s['cycle_time'], 1)} días. Importaciones: {data['quality']['valid']} filas válidas de {data['quality']['total']} evaluadas. La semilla sintética se excluye de la tasa de importación. Calidad analítica: {data['quality']['available']['valid']} válidos de {data['quality']['available']['total']} registros evaluados."
             ),
             styles["Normal"],
         ),
@@ -484,8 +496,10 @@ def pdf_report(data):
 
     def footer(canvas, _doc):
         canvas.setFont("Helvetica", 9)
-        canvas.setFillColor(colors.HexColor("#62676B"))
-        canvas.drawString(32, 18, "Delivery Intelligence | PMO Analytics | Datos de demostración")
+        canvas.setFillColor(colors.HexColor("#667085"))
+        canvas.drawString(
+            32, 18, "Delivery Intelligence | Inteligencia de negocio PMO | Datos de demostración"
+        )
         canvas.drawRightString(809, 18, f"Página {canvas.getPageNumber()}")
 
     doc.build(elements, onFirstPage=footer, onLaterPages=footer)

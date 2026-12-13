@@ -402,9 +402,9 @@ export function Operational({ data }: { data: Dashboard }) {
       <div className="estimates">
         {[
           ["otd", "Entregas a tiempo", "%"],
-          ["throughput", "Throughput", "entregas"],
-          ["lead_time", "Lead time mediano", "días"],
-          ["cycle_time", "Cycle time mediano", "días"],
+          ["throughput", "Entregas completadas", "entregas"],
+          ["lead_time", "Tiempo total mediano", "días"],
+          ["cycle_time", "Tiempo de ciclo mediano", "días"],
         ].map(([k, label, unit]) => (
           <Panel key={k} title={label}>
             <strong className="metric-value">
@@ -435,7 +435,7 @@ export function Operational({ data }: { data: Dashboard }) {
       <Panel title="Distribuciones de tiempos">
         <div className="two-columns">
           <div>
-            <h3>Lead time · días por entrega</h3>
+            <h3>Tiempo total · días por entrega</h3>
             <p className="small muted">
               Desde creación hasta finalización. Mediana sobre{" "}
               {data.summary.lead_distribution.length} entregas.
@@ -464,7 +464,7 @@ export function Operational({ data }: { data: Dashboard }) {
             </div>
           </div>
           <div>
-            <h3>Cycle time · días por entrega</h3>
+            <h3>Tiempo de ciclo · días por entrega</h3>
             <p className="small muted">
               Desde inicio hasta finalización. Se excluyen fechas de inicio
               ausentes.

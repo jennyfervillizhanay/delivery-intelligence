@@ -1,6 +1,7 @@
-import { Bookmark, SlidersHorizontal, X } from "lucide-react";
+import { Bookmark, Download, SlidersHorizontal, X } from "lucide-react";
 import type { Dispatch, SetStateAction } from "react";
 import { useState } from "react";
+import { Link } from "react-router-dom";
 import { dateLabel } from "../api";
 import type { Catalog, Filters, Preferences } from "../types";
 import { defaultFilters } from "../types";
@@ -13,6 +14,7 @@ export function FiltersBar({
   preferences,
   onSave,
   lockedProject,
+  canExport = false,
 }: {
   filters: Filters;
   setFilters: Dispatch<SetStateAction<Filters>>;
@@ -20,6 +22,7 @@ export function FiltersBar({
   preferences: Preferences;
   onSave: () => void;
   lockedProject?: string;
+  canExport?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const count = Object.entries(filters).filter(
@@ -49,7 +52,7 @@ export function FiltersBar({
             value={filters.department}
             onChange={(e) => update("department", e.target.value)}
           >
-            <option value="">Todos los departamentos</option>
+            <option value="">Departamento: todos</option>
             {catalog?.departments.map((d) => (
               <option key={d}>{d}</option>
             ))}
@@ -73,6 +76,12 @@ export function FiltersBar({
           </button>
         </div>
         <div className="view-actions">
+          {canExport && (
+            <Link className="button primary" to="/informes">
+              <Download size={17} />
+              Exportar informe
+            </Link>
+          )}
           <button
             className="button"
             aria-label="Guardar vista"
@@ -168,6 +177,19 @@ export function FiltersBar({
               >
                 {catalog?.statuses.map((p) => (
                   <option key={p}>{p}</option>
+                ))}
+              </select>
+            </label>
+            <label>
+              Portafolio / programa
+              <select
+                aria-label="Filtrar por portafolio o programa"
+                value={filters.program}
+                onChange={(e) => update("program", e.target.value)}
+              >
+                <option value="">Todos los programas</option>
+                {catalog?.programs.map((program) => (
+                  <option key={program}>{program}</option>
                 ))}
               </select>
             </label>
